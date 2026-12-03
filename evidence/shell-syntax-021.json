@@ -1,0 +1,35 @@
+{
+  "date": "2026-12-03",
+  "mode": "bash -n only; scripts not executed",
+  "exit_code": 0,
+  "files": [
+    {
+      "name": "install.sh",
+      "sha256": "a223aab893b9b257f7b107b51335f1bc682f542677a85a0678388809ddb4fbff"
+    },
+    {
+      "name": "vpskit-core",
+      "sha256": "3e0866608d56ff3f08f10ed6b98c0fd467a80c4e1036fe80865e13bd6ea8c249"
+    },
+    {
+      "name": "vpskit-hop",
+      "sha256": "75e11d1041ad732deae0d70e8bf3b88701a6db2494f2cfb96859d15c2a198950"
+    },
+    {
+      "name": "vpskit-logs",
+      "sha256": "05f5e20ca9ed665cc54794b91b52b195a7627aea05dfd63ea79b9449eb535c0c"
+    },
+    {
+      "name": "vpskit-recover",
+      "sha256": "f4b984f5e71fc64a70f3e96e6cbb5e72b080c895dd7708476f03dad477be13e4"
+    },
+    {
+      "name": "vpskit-renew",
+      "sha256": "beb01350e3adf9d8dbd43d5f251f95df67436d115f009fff59254e1fa2446f74"
+    },
+    {
+      "name": "vpskit-web",
+      "sha256": "a18a7f5972da413bc2c2f10f4bb2f85899e9af98668a2c7fd357a51732848ef6"
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "date": "2026-12-03",
+  "packages": [
+    {
+      "Package": "vpskit/cmd/vpskit",
+      "Action": "pass",
+      "Elapsed": 0.271
+    },
+    {
+      "Package": "vpskit/internal/store",
+      "Action": "pass",
+      "Elapsed": 0.842
+    },
+    {
+      "Package": "vpskit/internal/model",
+      "Action": "pass",
+      "Elapsed": 2.188
+    },
+    {
+      "Package": "vpskit/internal/core",
+      "Action": "pass",
+      "Elapsed": 5.389
+    },
+    {
+      "Package": "vpskit/internal/web",
+      "Action": "pass",
+      "Elapsed": 2.871
+    },
+    {
+      "Package": "vpskit/internal/platform",
+      "Action": "pass",
+      "Elapsed": 5.678
+    },
+    {
+      "Package": "vpskit/internal/cert",
+      "Action": "pass",
+      "Elapsed": 8.448
+    },
+    {
+      "Package": "vpskit/internal/app",
+      "Action": "pass",
+      "Elapsed": 11.325
+    },
+    {
+      "Package": "vpskit/internal/client",
+      "Action": "pass",
+      "Elapsed": 11.211
+    },
+    {
+      "Package": "vpskit/internal/backup",
+      "Action": "pass",
+      "Elapsed": 19.333
+    },
+    {
+      "Package": "vpskit/tests",
+      "Action": "pass",
+      "Elapsed": 36.408
+    }
+  ],
+  "test_pass": 522,
+  "test_skip": 4,
+  "failures": 0,
+  "go_test_exit": 0,
+  "go_vet_exit": 0,
+  "test_log_sha256": "eecffec8821a1e7f479c4c564094bc3ff8e39c2e76f919558d58dd612d8d28bd"
+}

@@ -1,0 +1,351 @@
+// Package store provides durable atomic writes and recoverable file transactions.
+package store
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+func Atomic(path string, data []byte, mode fs.FileMode) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(path), ".vpskit-")
+	if err != nil {
+		return err
+	}
+	name := f.Name()
+	defer os.Remove(name)
+	if err = f.Chmod(mode); err == nil {
+		_, err = f.Write(data)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if err = os.Rename(name, path); err != nil {
+		return err
+	}
+	syncDir(filepath.Dir(path))
+	return nil
+}
+func syncDir(path string) {
+	if f, e := os.Open(path); e == nil {
+		_ = f.Sync()
+		_ = f.Close()
+	}
+}
+
+type Entry struct {
+	Path string `json:"path"`
+	Blob string `json:"blob"`
+	Mode uint32 `json:"mode"`
+}
+type Journal struct {
+	OwnerPID   int             `json:"owner_pid,omitempty"`
+	Activating bool            `json:"activating,omitempty"`
+	Version    int             `json:"version"`
+	Roots      []string        `json:"roots"`
+	Entries    []Entry         `json:"entries"`
+	Active     map[string]bool `json:"active"`
+	Enabled    map[string]bool `json:"enabled"`
+	Committed  bool            `json:"committed"`
+}
+type Transaction struct {
+	Dir     string
+	Journal Journal
+}
+
+func validRoot(path string) bool {
+	a, e := filepath.Abs(path)
+	return e == nil && filepath.Dir(a) != a && len(a) > 3
+}
+func copyFile(source, dest string, mode fs.FileMode) error {
+	f, e := os.Open(source)
+	if e != nil {
+		return e
+	}
+	defer f.Close()
+	out, e := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
+	if e != nil {
+		return e
+	}
+	n, e := io.Copy(out, io.LimitReader(f, (256<<20)+1))
+	if e == nil && n > 256<<20 {
+		e = fmt.Errorf("managed file grew beyond snapshot limit")
+	}
+	if e == nil {
+		e = out.Sync()
+	}
+	ce := out.Close()
+	if e != nil {
+		return e
+	}
+	return ce
+}
+func collect(roots []string) (map[string]fs.FileInfo, error) {
+	files := map[string]fs.FileInfo{}
+	for _, root := range roots {
+		if !validRoot(root) {
+			return nil, fmt.Errorf("unsafe transaction root %q", root)
+		}
+		e := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if d.Type()&os.ModeSymlink != 0 {
+				return fmt.Errorf("managed path cannot be symlink: %s", path)
+			}
+			if d.IsDir() {
+				return nil
+			}
+			info, err := d.Info()
+			if err != nil {
+				return err
+			}
+			if !info.Mode().IsRegular() {
+				return fmt.Errorf("non-regular managed file: %s", path)
+			}
+			if info.Size() > 256<<20 {
+				return fmt.Errorf("managed file too large: %s", path)
+			}
+			files[path] = info
+			return nil
+		})
+		if e != nil {
+			return nil, e
+		}
+	}
+	return files, nil
+}
+func Begin(dir string, roots []string, active, enabled map[string]bool) (*Transaction, error) {
+	return BeginWithOverrides(dir, roots, active, enabled, nil)
+}
+
+type SavedFile struct {
+	Data []byte
+	Mode fs.FileMode
+}
+
+// BeginWithOverrides publishes the recovery journal only after the independent
+// applied-state baseline has replaced editable input in the snapshot.
+func BeginWithOverrides(dir string, roots []string, active, enabled map[string]bool, overrides map[string]SavedFile) (*Transaction, error) {
+	if _, e := os.Stat(dir); e == nil {
+		return nil, fmt.Errorf("unfinished transaction exists; run recover")
+	} else if !errors.Is(e, os.ErrNotExist) {
+		return nil, e
+	}
+	roots = append([]string(nil), roots...)
+	for i := range roots {
+		a, e := filepath.Abs(roots[i])
+		if e != nil {
+			return nil, e
+		}
+		roots[i] = a
+	}
+	files, e := collect(roots)
+	if e != nil {
+		return nil, e
+	}
+	if e = os.MkdirAll(filepath.Dir(dir), 0700); e != nil {
+		return nil, e
+	}
+	stage, e := os.MkdirTemp(filepath.Dir(dir), ".transaction-preparing-")
+	if e != nil {
+		return nil, e
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			os.RemoveAll(stage)
+		}
+	}()
+	t := &Transaction{Dir: stage, Journal: Journal{Version: 1, Roots: roots, Active: active, Enabled: enabled}}
+	var total int64
+	for path, info := range files {
+		total += info.Size()
+		if total > 512<<20 {
+			return nil, fmt.Errorf("transaction snapshot exceeds 512 MiB")
+		}
+		blob := strconv.Itoa(len(t.Journal.Entries)) + ".bin"
+		if e = copyFile(path, filepath.Join(stage, blob), 0600); e != nil {
+			return nil, e
+		}
+		t.Journal.Entries = append(t.Journal.Entries, Entry{path, blob, uint32(info.Mode().Perm())})
+	}
+	for path, saved := range overrides {
+		if e = t.Override(path, saved.Data, saved.Mode); e != nil {
+			return nil, e
+		}
+	}
+	if e = t.save(); e != nil {
+		return nil, e
+	}
+	if e = os.Rename(stage, dir); e != nil {
+		return nil, e
+	}
+	t.Dir = dir
+	syncDir(filepath.Dir(dir))
+	ok = true
+	return t, nil
+}
+func (t *Transaction) save() error {
+	b, e := json.MarshalIndent(t.Journal, "", "  ")
+	if e != nil {
+		return e
+	}
+	return Atomic(filepath.Join(t.Dir, "journal.json"), b, 0600)
+}
+func Open(dir string, allowed []string) (*Transaction, error) {
+	f, e := os.Open(filepath.Join(dir, "journal.json"))
+	if e != nil {
+		return nil, e
+	}
+	defer f.Close()
+	b, e := io.ReadAll(io.LimitReader(f, (4<<20)+1))
+	if e != nil {
+		return nil, e
+	}
+	if len(b) > 4<<20 {
+		return nil, fmt.Errorf("transaction metadata too large")
+	}
+	t := &Transaction{Dir: dir}
+	if e = json.Unmarshal(b, &t.Journal); e != nil {
+		return nil, e
+	}
+	if t.Journal.Version != 1 {
+		return nil, fmt.Errorf("unknown transaction version")
+	}
+	expected := map[string]bool{}
+	for _, p := range allowed {
+		a, e := filepath.Abs(p)
+		if e != nil {
+			return nil, e
+		}
+		expected[a] = true
+	}
+	for _, p := range t.Journal.Roots {
+		if !expected[p] {
+			return nil, fmt.Errorf("unexpected recovery root %q", p)
+		}
+	}
+	for _, entry := range t.Journal.Entries {
+		valid := false
+		for _, root := range t.Journal.Roots {
+			rel, e := filepath.Rel(root, entry.Path)
+			if e == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				valid = true
+				break
+			}
+		}
+		if !valid || filepath.Base(entry.Blob) != entry.Blob || entry.Blob == "." || entry.Blob == ".." {
+			return nil, fmt.Errorf("unsafe transaction entry")
+		}
+	}
+	return t, nil
+}
+
+// Override replaces the saved version of a file, e.g. editable state with the
+// independent last-successful state. It never changes live files.
+func (t *Transaction) Override(path string, data []byte, mode fs.FileMode) error {
+	a, e := filepath.Abs(path)
+	if e != nil {
+		return e
+	}
+	within := false
+	for _, root := range t.Journal.Roots {
+		rel, er := filepath.Rel(root, a)
+		if er == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			within = true
+			break
+		}
+	}
+	if !within {
+		return fmt.Errorf("snapshot override outside managed roots")
+	}
+	if len(data) > 256<<20 {
+		return fmt.Errorf("snapshot override exceeds limit")
+	}
+	for i, entry := range t.Journal.Entries {
+		if entry.Path == a {
+			if e = Atomic(filepath.Join(t.Dir, entry.Blob), data, 0600); e != nil {
+				return e
+			}
+			t.Journal.Entries[i].Mode = uint32(mode.Perm())
+			return t.save()
+		}
+	}
+	blob := strconv.Itoa(len(t.Journal.Entries)) + ".bin"
+	if e = Atomic(filepath.Join(t.Dir, blob), data, 0600); e != nil {
+		return e
+	}
+	t.Journal.Entries = append(t.Journal.Entries, Entry{a, blob, uint32(mode.Perm())})
+	return t.save()
+}
+func (t *Transaction) Restore() error {
+	now, e := collect(t.Journal.Roots)
+	if e != nil {
+		return e
+	}
+	before := map[string]Entry{}
+	for _, entry := range t.Journal.Entries {
+		before[entry.Path] = entry
+	}
+	for path := range now {
+		if _, ok := before[path]; !ok {
+			if e = os.Remove(path); e != nil {
+				return e
+			}
+		}
+	}
+	for path, entry := range before {
+		b, e := os.ReadFile(filepath.Join(t.Dir, entry.Blob))
+		if e != nil {
+			return e
+		}
+		if e = Atomic(path, b, fs.FileMode(entry.Mode)); e != nil {
+			return e
+		}
+	}
+	return nil
+}
+func (t *Transaction) Finish() error {
+	t.Journal.Committed = true
+	if e := t.save(); e != nil {
+		t.Journal.Committed = false
+		return e
+	}
+	return t.Clean()
+}
+func (t *Transaction) MarkActivating() error {
+	t.Journal.OwnerPID = os.Getpid()
+	t.Journal.Activating = true
+	return t.save()
+}
+func (t *Transaction) ClearActivating() error {
+	t.Journal.Activating = false
+	t.Journal.OwnerPID = 0
+	return t.save()
+}
+func (t *Transaction) Clean() error {
+	if !validRoot(t.Dir) {
+		return fmt.Errorf("unsafe transaction directory")
+	}
+	return os.RemoveAll(t.Dir)
+}

@@ -1,0 +1,95 @@
+=== RUN   TestActualCoreLoopback
+    core_loopback_test.go:41: VPSKIT_SING_BOX sha256=314ef85ceff7a847c8c44d99cbfabfb906b1c00e227655ad38b1dbbb2aa563a3
+    core_loopback_test.go:44: VPSKIT_MIHOMO sha256=5a0231811a80b27477ebdee15684b41946d01afbd2114534e9a4b256125ca147
+    core_loopback_test.go:46: sing-box version 1.14.7
+        
+        Environment: go1.26.11 windows/amd64
+        Tags: with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_ccm,with_ocm,with_cloudflared,with_naive_outbound,with_purego,with_usbip,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0
+        Revision: 36c518d82febfc36a2ce65ab5557ab14948e9afa
+        CGO: disabled
+=== RUN   TestActualCoreLoopback/sing-box/reality
+=== RUN   TestActualCoreLoopback/sing-box/anytls
+=== RUN   TestActualCoreLoopback/sing-box/ws
+=== RUN   TestActualCoreLoopback/sing-box/hy2
+=== NAME  TestActualCoreLoopback
+    core_loopback_test.go:192: Mihomo Meta v1.19.34 windows amd64 with go1.26.11 Wed Nov 11 06:53:02 UTC 2026
+        Use tags: with_gvisor
+=== RUN   TestActualCoreLoopback/mihomo/reality
+=== RUN   TestActualCoreLoopback/mihomo/ws
+=== RUN   TestActualCoreLoopback/mihomo/hy2
+=== RUN   TestActualCoreLoopback/mihomo/hy2-wrong-ca
+=== RUN   TestActualCoreLoopback/mihomo/hy2-wrong-name
+--- PASS: TestActualCoreLoopback (16.24s)
+    --- PASS: TestActualCoreLoopback/sing-box/reality (0.72s)
+    --- PASS: TestActualCoreLoopback/sing-box/anytls (0.67s)
+    --- PASS: TestActualCoreLoopback/sing-box/ws (0.81s)
+    --- PASS: TestActualCoreLoopback/sing-box/hy2 (0.74s)
+    --- PASS: TestActualCoreLoopback/mihomo/reality (0.92s)
+    --- PASS: TestActualCoreLoopback/mihomo/ws (1.13s)
+    --- PASS: TestActualCoreLoopback/mihomo/hy2 (0.72s)
+    --- PASS: TestActualCoreLoopback/mihomo/hy2-wrong-ca (3.92s)
+    --- PASS: TestActualCoreLoopback/mihomo/hy2-wrong-name (3.36s)
+=== RUN   TestActualCoreLoopback
+    core_loopback_test.go:41: VPSKIT_SING_BOX sha256=314ef85ceff7a847c8c44d99cbfabfb906b1c00e227655ad38b1dbbb2aa563a3
+    core_loopback_test.go:44: VPSKIT_MIHOMO sha256=5a0231811a80b27477ebdee15684b41946d01afbd2114534e9a4b256125ca147
+    core_loopback_test.go:46: sing-box version 1.14.7
+        
+        Environment: go1.26.11 windows/amd64
+        Tags: with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_ccm,with_ocm,with_cloudflared,with_naive_outbound,with_purego,with_usbip,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0
+        Revision: 36c518d82febfc36a2ce65ab5557ab14948e9afa
+        CGO: disabled
+=== RUN   TestActualCoreLoopback/sing-box/reality
+=== RUN   TestActualCoreLoopback/sing-box/anytls
+=== RUN   TestActualCoreLoopback/sing-box/ws
+=== RUN   TestActualCoreLoopback/sing-box/hy2
+=== NAME  TestActualCoreLoopback
+    core_loopback_test.go:192: Mihomo Meta v1.19.34 windows amd64 with go1.26.11 Wed Nov 11 06:53:02 UTC 2026
+        Use tags: with_gvisor
+=== RUN   TestActualCoreLoopback/mihomo/reality
+=== RUN   TestActualCoreLoopback/mihomo/ws
+=== RUN   TestActualCoreLoopback/mihomo/hy2
+=== RUN   TestActualCoreLoopback/mihomo/hy2-wrong-ca
+=== RUN   TestActualCoreLoopback/mihomo/hy2-wrong-name
+--- PASS: TestActualCoreLoopback (14.22s)
+    --- PASS: TestActualCoreLoopback/sing-box/reality (0.59s)
+    --- PASS: TestActualCoreLoopback/sing-box/anytls (0.78s)
+    --- PASS: TestActualCoreLoopback/sing-box/ws (0.50s)
+    --- PASS: TestActualCoreLoopback/sing-box/hy2 (0.45s)
+    --- PASS: TestActualCoreLoopback/mihomo/reality (0.72s)
+    --- PASS: TestActualCoreLoopback/mihomo/ws (0.62s)
+    --- PASS: TestActualCoreLoopback/mihomo/hy2 (0.67s)
+    --- PASS: TestActualCoreLoopback/mihomo/hy2-wrong-ca (4.04s)
+    --- PASS: TestActualCoreLoopback/mihomo/hy2-wrong-name (3.18s)
+=== RUN   TestActualCoreLoopback
+    core_loopback_test.go:41: VPSKIT_SING_BOX sha256=314ef85ceff7a847c8c44d99cbfabfb906b1c00e227655ad38b1dbbb2aa563a3
+    core_loopback_test.go:44: VPSKIT_MIHOMO sha256=5a0231811a80b27477ebdee15684b41946d01afbd2114534e9a4b256125ca147
+    core_loopback_test.go:46: sing-box version 1.14.7
+        
+        Environment: go1.26.11 windows/amd64
+        Tags: with_gvisor,with_quic,with_dhcp,with_wireguard,with_utls,with_acme,with_clash_api,with_tailscale,with_ccm,with_ocm,with_cloudflared,with_naive_outbound,with_purego,with_usbip,with_openvpn,with_openconnect,badlinkname,tfogo_checklinkname0
+        Revision: 36c518d82febfc36a2ce65ab5557ab14948e9afa
+        CGO: disabled
+=== RUN   TestActualCoreLoopback/sing-box/reality
+=== RUN   TestActualCoreLoopback/sing-box/anytls
+=== RUN   TestActualCoreLoopback/sing-box/ws
+=== RUN   TestActualCoreLoopback/sing-box/hy2
+=== NAME  TestActualCoreLoopback
+    core_loopback_test.go:192: Mihomo Meta v1.19.34 windows amd64 with go1.26.11 Wed Nov 11 06:53:02 UTC 2026
+        Use tags: with_gvisor
+=== RUN   TestActualCoreLoopback/mihomo/reality
+=== RUN   TestActualCoreLoopback/mihomo/ws
+=== RUN   TestActualCoreLoopback/mihomo/hy2
+=== RUN   TestActualCoreLoopback/mihomo/hy2-wrong-ca
+=== RUN   TestActualCoreLoopback/mihomo/hy2-wrong-name
+--- PASS: TestActualCoreLoopback (15.88s)
+    --- PASS: TestActualCoreLoopback/sing-box/reality (0.57s)
+    --- PASS: TestActualCoreLoopback/sing-box/anytls (0.54s)
+    --- PASS: TestActualCoreLoopback/sing-box/ws (0.62s)
+    --- PASS: TestActualCoreLoopback/sing-box/hy2 (0.64s)
+    --- PASS: TestActualCoreLoopback/mihomo/reality (0.87s)
+    --- PASS: TestActualCoreLoopback/mihomo/ws (1.02s)
+    --- PASS: TestActualCoreLoopback/mihomo/hy2 (0.86s)
+    --- PASS: TestActualCoreLoopback/mihomo/hy2-wrong-ca (4.22s)
+    --- PASS: TestActualCoreLoopback/mihomo/hy2-wrong-name (3.99s)
+PASS
+ok  	vpskit/tests	49.881s

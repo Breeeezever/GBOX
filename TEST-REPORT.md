@@ -1,0 +1,55 @@
+# GBOX / VPSKit Go 0.2.1 验收报告
+
+公开仓库附带的是证据副本；个人临时目录前缀已脱敏，原始记录与公开副本的哈希关系见 evidence/PUBLICATION.md。本报告的历史验收不包含后加的 GitHub 发布和下载入口，新增检查另见 docs/PUBLISHING.md。
+
+日期：2026-12-03，Windows amd64。本版已完成代码修复及本机可执行验收；Linux VPS 上的系统管理、公网连接与真实 Cloudflare/ACME 验收仍未执行。旧 Python 0.1.0 与 Go 0.2.0 候选包保留。
+
+## 已执行的最终检查
+
+| 检查 | 结果及证据范围 |
+|---|---|
+| 全模块测试，CLI、sing-box、Mihomo 全部开启 | 11 包通过，522 个测试 PASS 事件、4 SKIP、0 FAIL；PASS 含子测试，不是 522 个独立功能。原始记录 evidence/release-021.jsonl |
+| sing-box 1.14.7 真实回环 | VLESS REALITY Vision、AnyTLS REALITY、WS TLS、HY2，4/4 通过 |
+| Mihomo 1.19.34 真实回环 | REALITY Vision、WS TLS、HY2，3/3 通过；与 sing-box 四协议一起连续三轮通过，随后最终全套再通过 |
+| HY2 证书反向验证 | 错误根 CA 指纹及错误 SNI 分别被拒绝；三轮及最终全套通过 |
+| 自建 TLS 回落、WS 反代 | 证书验证开启，TLS1.3+h2 协商；WS 经过本次 Go web 实现到 sing-box 内部 WS |
+| 指纹及可选 HY2 字段 | chrome/firefox/safari/ios/android/edge/randomized；sing-box 完整配置和 outbounds 共14次 check、Mihomo 共7次 -t。同时带跳跃间隔及 salamander；不是所有指纹握手或内核跳跃实测 |
+| 配置和 CLI | 15 个协议启用组合、端口冲突、私钥导出边界；version/init/validate/render；交互回车保留自定义端口、跳跃范围及密码，布尔输入重试 |
+| 应用和文件事务 | 七个失败位置注入；恢复上次 applied、核心、管理程序、服务文件、证书、导出、站点；服务使用替身 |
+| boot 任务图 | systemd/OpenRC 固定 core→web/hop 依赖、恢复后 guard；提交前后中断、首次激活及回滚授权、禁止 gate 同步启动服务。测试冻结候选启动任务图验证恢复，未运行真实 init |
+| 备份迁移 | AES-GCM+scrypt；错误密码、篡改、越界及未提交状态拒绝；新地址与原凭据/ACME 账户保留，默认排除 Token |
+| 证书 | 本地模拟完整 ACME 注册、双域名 DNS01、订单、CSR、下载激活、账户复用、续期/复用、清理失败保留旧证书；异常 EKU 和关键扩展校验 |
+| 代码检查 | go vet ./... 退出0；evidence/vet-021.log 为空表示无诊断 |
+| Shell 语法 | install.sh 和重新生成的6份 OpenRC/periodic 脚本逐项 bash -n 退出0；没有执行服务 |
+| 发布构建 | CGO_ENABLED=0，linux/amd64、linux/arm64；归档、内部清单、源代码包和 ELF 检查见外层 PACKAGE-VERIFY.json |
+
+4 个 SKIP 全部由于 Windows 符号链接权限不足：web 的1项与 backup 的3项。没有把 Mihomo 测试改成 SKIP。没有执行 race 检测器。
+
+## 上一候选版问题的处理
+
+Mihomo 原失败记录仍保留在 evidence/mihomo-interop.jsonl，属于历史失败。现已确定两个测试问题：TCP 监听早于转发引擎就绪；HY2 解析时保存 CA 池，而自定义 CA 在后续 ApplyConfig 重置池后加载。现在独立 DIRECT echo 等待转发就绪，协议请求仍只尝试一次；临时私有根采用原生根指纹校验，继续验证链、签名、有效期和域名，并有上述负向测试。生产导出不带测试 pin，也没有关闭 TLS 验证。上游依据及细节见 evidence/MIHOMO-LAB.md；连续三轮原始记录见 evidence/mihomo-fixed-three-runs.log。
+
+boot 问题通过固定依赖图解决：核心始终拉入 web/hop 任务，在恢复 gate 之后读取恢复的 running-state 决定是否需要 web；hop 从提交状态应用或清理自有规则。激活时只有 /proc/locks 核实的内核持锁 PID 与未提交事务激活 owner 一致，才允许 init 子任务跳过争锁；主流程此前直接应用规则。恢复 gate 不递归同步启动服务。真实内核锁、init 和断电仍需 Linux 验收。
+
+交互设置修复了 external 目标端口和 HY2 跳跃范围被回车重置的问题；添加内部端口调整、混淆密码文件和恢复 Token 路径；布尔回答只接受明确的中英文是/否。
+
+## 真实环境尚未执行
+
+- Debian/Ubuntu/Alpine × amd64/arm64 六个实机组合，实际安装、重启、进程守护、断电恢复及卸载。当前没有可用 Docker；WSL 查询被系统拒绝，未冒充 Linux 执行证据。
+- 实际 Cloudflare DNS、公共 ACME 签发及调度续期、官方 Linux 核心网络下载、nft 跳跃和重启持久性、BBR 原值恢复。
+- 公网 IPv6、CDN、远端客户端、长连接/持续下载、UDP 应用及跨 VPS 迁移。
+
+这些是需要目标机器、域名或凭据的外部验收项；本机自动测试没有未解决 FAIL。完整需求矩阵及实机操作规程见 docs/ACCEPTANCE.md。
+
+## 本机变化及复现
+
+管理程序采用 Go，Shell 仅作发行入口；运行时不需要 Python 或 Go 编译器。本机只在工作目录保存便携工具链、缓存及临时核心。没有注册本机服务、修改系统 PATH、防火墙、BBR 或公网监听。所有真实核心测试仅绑定127.0.0.1；结束后子进程 Kill/Wait、web 取消并等待、HTTP echo 关闭，最终进程核查无残留。没有向 Windows 安装测试 CA。
+
+工具链：go1.27.4 windows/amd64；SDK ZIP SHA256：178ab98950ac69ab25069307dc6ade79f3816e414cce95b4da166a115cde1e7e。验收核心：
+
+- sing-box 1.14.7：314ef85ceff7a847c8c44d99cbfabfb906b1c00e227655ad38b1dbbb2aa563a3
+- Mihomo 1.19.34：5a0231811a80b27477ebdee15684b41946d01afbd2114534e9a4b256125ca147
+
+依赖由 go.mod/go.sum 固定。首轮使用6个并行子代理并复用处理其他任务，环境并发上限为6，没有宣称8个同时运行。
+
+在已有工具链/依赖与本机核心的源码目录复现：设置 VPSKIT_TEST_BINARY、VPSKIT_SING_BOX、VPSKIT_MIHOMO 为对应二进制绝对路径，再执行 go test -count=1 -json ./... 和 go vet ./...。未提供核心变量时相应用例会明确跳过，不可据此声称互通通过。

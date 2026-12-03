@@ -1,0 +1,32 @@
+# Builds and local editor state
+/dist/
+/build/
+/.cache/
+/.idea/
+/.vscode/
+*.exe
+*.test
+/vpskit
+/vpskit-linux-*
+/gbox-install.sh
+coverage.out
+
+# Deployment state, exported credentials and backups
+.env
+.env.*
+*.pem
+*.key
+*.backup
+cloudflare-token
+password-file
+/node.json
+/state.json
+/applied-state.json
+/running-state.json
+/server.json
+/exports/
+/review/
+/secrets/
+
+.DS_Store
+Thumbs.db

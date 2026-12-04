@@ -35,6 +35,24 @@ jobs:
         run: go test -mod=readonly ./...
       - name: Vet
         run: go vet -mod=readonly ./...
+      - name: Fetch verified protocol test cores
+        if: runner.os == 'Linux'
+        run: python3 scripts/fetch-test-cores.py "$RUNNER_TEMP/gbox-cores"
+      - name: Real protocol loopback and race checks
+        if: runner.os == 'Linux'
+        env:
+          VPSKIT_SING_BOX: ${{ runner.temp }}/gbox-cores/sing-box
+          VPSKIT_MIHOMO: ${{ runner.temp }}/gbox-cores/mihomo
+        run: go test -mod=readonly -race -count=1 ./...
+      - name: Shell syntax
+        if: runner.os == 'Linux'
+        run: |
+          for script in bootstrap.sh install.sh scripts/release.sh; do
+            sh -n "$script"
+          done
+      - name: Offline installer archive tests
+        if: runner.os == 'Linux'
+        run: python3 scripts/test-bootstrap.py
       - name: Cross-build Linux amd64 and arm64
         if: runner.os == 'Linux'
         env:

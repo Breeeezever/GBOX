@@ -297,6 +297,9 @@ func (m *Manager) Start(ctx context.Context, s *model.State) error {
 	if e := m.guard(); e != nil {
 		return e
 	}
+	if e := m.resetFailures(ctx); e != nil {
+		return e
+	}
 	if e := m.Hop(ctx, s); e != nil {
 		return e
 	}
@@ -343,6 +346,9 @@ func (m *Manager) RestoreActive(ctx context.Context, s *model.State, active map[
 	if e := m.guard(); e != nil {
 		return e
 	}
+	if e := m.resetFailures(ctx); e != nil {
+		return e
+	}
 	var errs []error
 	if active["vpskit-core"] || active["vpskit-web"] {
 		if e := m.Hop(ctx, s); e != nil {
@@ -387,6 +393,22 @@ func (m *Manager) RestoreActive(ctx context.Context, s *model.State, active map[
 	// Keep the boot gate active during rollback: stopping a required unit can
 	// propagate a stop to restored dependents. RestoreEnabled handles registration.
 	return errors.Join(errs...)
+}
+
+// Explicit activation/rollback must be able to recover from systemd's start
+// limit. Reset only our units, including dependencies that a failed candidate
+// may have exhausted. Automatic daemon restarts retain their normal limit.
+func (m *Manager) resetFailures(ctx context.Context) error {
+	if m.Init != "systemd" {
+		return nil
+	}
+	for _, name := range []string{"vpskit-recover", "vpskit-web", "vpskit-hop", "vpskit-core"} {
+		out, err := m.run(ctx, "systemctl", "reset-failed", unit(name))
+		if err != nil && !inactive(out, err) {
+			return err
+		}
+	}
+	return nil
 }
 
 // Healthy waits for service startup and the expected owned sockets. The total

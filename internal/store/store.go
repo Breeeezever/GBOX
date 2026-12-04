@@ -2,6 +2,8 @@
 package store
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,9 +52,10 @@ func syncDir(path string) {
 }
 
 type Entry struct {
-	Path string `json:"path"`
-	Blob string `json:"blob"`
-	Mode uint32 `json:"mode"`
+	Path   string `json:"path"`
+	Blob   string `json:"blob"`
+	Mode   uint32 `json:"mode"`
+	SHA256 string `json:"sha256,omitempty"` // absent only in legacy journals
 }
 type Journal struct {
 	OwnerPID   int             `json:"owner_pid,omitempty"`
@@ -187,7 +190,11 @@ func BeginWithOverrides(dir string, roots []string, active, enabled map[string]b
 		if e = copyFile(path, filepath.Join(stage, blob), 0600); e != nil {
 			return nil, e
 		}
-		t.Journal.Entries = append(t.Journal.Entries, Entry{path, blob, uint32(info.Mode().Perm())})
+		digest, e := snapshotDigest(filepath.Join(stage, blob))
+		if e != nil {
+			return nil, e
+		}
+		t.Journal.Entries = append(t.Journal.Entries, Entry{Path: path, Blob: blob, Mode: uint32(info.Mode().Perm()), SHA256: digest})
 	}
 	for path, saved := range overrides {
 		if e = t.Override(path, saved.Data, saved.Mode); e != nil {
@@ -245,6 +252,7 @@ func Open(dir string, allowed []string) (*Transaction, error) {
 			return nil, fmt.Errorf("unexpected recovery root %q", p)
 		}
 	}
+	seenPaths, seenBlobs := map[string]bool{}, map[string]bool{}
 	for _, entry := range t.Journal.Entries {
 		valid := false
 		for _, root := range t.Journal.Roots {
@@ -254,9 +262,10 @@ func Open(dir string, allowed []string) (*Transaction, error) {
 				break
 			}
 		}
-		if !valid || filepath.Base(entry.Blob) != entry.Blob || entry.Blob == "." || entry.Blob == ".." {
+		if !valid || filepath.Clean(entry.Path) != entry.Path || filepath.Base(entry.Blob) != entry.Blob || entry.Blob == "." || entry.Blob == ".." || entry.Blob == "" || entry.Mode & ^uint32(0777) != 0 || seenPaths[entry.Path] || seenBlobs[entry.Blob] {
 			return nil, fmt.Errorf("unsafe transaction entry")
 		}
+		seenPaths[entry.Path], seenBlobs[entry.Blob] = true, true
 	}
 	return t, nil
 }
@@ -288,6 +297,8 @@ func (t *Transaction) Override(path string, data []byte, mode fs.FileMode) error
 				return e
 			}
 			t.Journal.Entries[i].Mode = uint32(mode.Perm())
+			digest := sha256.Sum256(data)
+			t.Journal.Entries[i].SHA256 = hex.EncodeToString(digest[:])
 			return t.save()
 		}
 	}
@@ -295,10 +306,53 @@ func (t *Transaction) Override(path string, data []byte, mode fs.FileMode) error
 	if e = Atomic(filepath.Join(t.Dir, blob), data, 0600); e != nil {
 		return e
 	}
-	t.Journal.Entries = append(t.Journal.Entries, Entry{a, blob, uint32(mode.Perm())})
+	digest := sha256.Sum256(data)
+	t.Journal.Entries = append(t.Journal.Entries, Entry{Path: a, Blob: blob, Mode: uint32(mode.Perm()), SHA256: hex.EncodeToString(digest[:])})
 	return t.save()
 }
+
+func snapshotDigest(path string) (string, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", err
+	}
+	if !info.Mode().IsRegular() || info.Size() > 256<<20 {
+		return "", fmt.Errorf("invalid snapshot file: %s", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(f, (256<<20)+1))
+	if err != nil {
+		return "", err
+	}
+	if n > 256<<20 {
+		return "", fmt.Errorf("snapshot exceeds size limit")
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// ValidateSnapshot checks every recovery source before services are stopped or
+// live files are removed. Legacy journals remain readable without a checksum.
+func (t *Transaction) ValidateSnapshot() error {
+	for _, entry := range t.Journal.Entries {
+		digest, err := snapshotDigest(filepath.Join(t.Dir, entry.Blob))
+		if err != nil {
+			return fmt.Errorf("recovery snapshot unavailable: %w", err)
+		}
+		if entry.SHA256 != "" && entry.SHA256 != digest {
+			return fmt.Errorf("recovery snapshot checksum mismatch for %s", entry.Path)
+		}
+	}
+	return nil
+}
 func (t *Transaction) Restore() error {
+	if e := t.ValidateSnapshot(); e != nil {
+		return e
+	}
 	now, e := collect(t.Journal.Roots)
 	if e != nil {
 		return e

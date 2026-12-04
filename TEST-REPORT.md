@@ -1,4 +1,24 @@
-# GBOX / VPSKit Go 0.2.1 验收报告
+# GBOX 0.2.2 验收报告
+
+2026-12-04，本轮深入复核后的本地执行结果：
+
+| 检查 | 结果 |
+| --- | --- |
+| Windows amd64 全量测试，CLI 与双核心均启用 | 11 包通过，531 个 PASS 事件，5 个符号链接权限相关 SKIP，0 FAIL |
+| Ubuntu 24.04 WSL2 amd64 全量测试，CLI 与双核心均启用 | 11 包通过，537 个 PASS 事件，0 SKIP，0 FAIL |
+| 两个平台的真实协议回环 | sing-box 四协议、Mihomo 三协议均通过；HY2 错误 CA/域名被拒绝 |
+| 真实 systemd 用户级调度 | self → external-only → self 通过；使用临时脚本进程，验证依赖/条件和启动频率限制恢复 |
+| 最后新增的保留配置重装分支 | Windows CLI 包单独重跑通过；完整最终提交另由 GitHub CI 检查 |
+| 安装入口离线集成 | 5 个 unittest 方法通过，含 3 类非法归档子案例；真实 GNU tar，无远端请求或系统安装 |
+| 静态检查 | go vet 通过，git diff --check 通过 |
+
+PASS 事件包含子测试，不代表独立功能数量。Windows 的 5 个符号链接跳过项均在 Linux 实际执行通过。摘要及原始日志 SHA256 见 [evidence/review-022.json](evidence/review-022.json)；云端结果以对应提交的 Actions 为准。测试不在 Windows 安装系统服务，不修改防火墙或生产 DNS。
+
+**仍未验收：目标 VPS root 安装与整机重启、OpenRC、arm64 运行、生产 Cloudflare/ACME、nft/BBR、CDN、公网 TCP/UDP 及跨机恢复。** Linux 回环及用户级 systemd 测试不等于完成这些项目。具体规程见 [docs/ACCEPTANCE.md](docs/ACCEPTANCE.md)，本轮参考比较与修复说明见 [docs/REVIEW-022.md](docs/REVIEW-022.md)。
+
+---
+
+# 0.2.1 历史验收记录
 
 公开仓库附带的是证据副本；个人临时目录前缀已脱敏，原始记录与公开副本的哈希关系见 evidence/PUBLICATION.md。本报告的历史验收不包含后加的 GitHub 发布和下载入口，新增检查另见 docs/PUBLISHING.md。
 

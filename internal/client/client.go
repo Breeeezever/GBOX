@@ -67,7 +67,8 @@ func Render(s *model.State) (map[string][]byte, error) {
 	}
 	groupName := unusedName("PROXY", proxyNames)
 	if len(proxyNames) == 0 {
-		proxyNames = append(proxyNames, "DIRECT")
+		// An unsupported-only deployment must never silently bypass the proxy.
+		proxyNames = append(proxyNames, "REJECT")
 	}
 	mihomo := object{
 		"mixed-port": 2080, "allow-lan": false, "mode": "rule", "log-level": "warning",

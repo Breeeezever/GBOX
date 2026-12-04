@@ -367,7 +367,7 @@ func TestStartAppliesHopDirectlyAndBootEnableIsSeparate(t *testing.T) {
 		t.Fatal("missing direct hop/web startup")
 	}
 	for _, c := range f.calls {
-		if c[0] == m.Paths.Self || strings.Contains(strings.Join(c, " "), "vpskit-hop.service") {
+		if c[0] == m.Paths.Self || strings.Contains(strings.Join(c, " "), "start vpskit-hop.service") {
 			t.Fatal("nested locking hop service")
 		}
 	}

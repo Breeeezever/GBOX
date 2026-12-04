@@ -14,8 +14,8 @@ GitHub CI 的结果应以对应提交的 Actions 为准。历史核心实验及�
 ## 发布版本
 
 1. 修改版本并完成对应检查，确认 internal/model/model.go 的 Version。
-2. 合并源码后推送匹配的标签，例如 v0.2.1。
-3. Release workflow 测试、构建 amd64/arm64 管理器，发布归档与 SHA256SUMS。
+2. 合并源码后推送匹配的标签，例如 v0.2.2。
+3. Release workflow 运行普通测试、固定摘要的双核心真实回环、race、离线安装归档测试，构建 amd64/arm64 管理器，发布归档与 SHA256SUMS。
 4. 下载该 Release 的归档复核校验清单，并在测试 VPS 上完成安装和重启验收。
 
 bootstrap.sh 默认跟随本仓库稳定 Release，也可通过 GBOX_VERSION 固定版本。只推送源码不会自动生成发行包；首次 Release 发布前，安装入口会明确报错。

@@ -100,6 +100,16 @@ func fs(name string) *flag.FlagSet {
 	f.SetOutput(io.Discard)
 	return f
 }
+func parseOnlyFlags(f *flag.FlagSet, args []string) error {
+	pos, err := parse(f, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 0 {
+		return fmt.Errorf("%s does not accept positional arguments", f.Name())
+	}
+	return nil
+}
 func requireRoot() error {
 	if runtime.GOOS != "linux" {
 		return errors.New("系统管理命令只能在 Linux VPS 运行；init/validate/render 可离线运行")
@@ -238,6 +248,9 @@ func run(ctx context.Context, args []string) (err error) {
 		usage()
 		return nil
 	case "version", "--version":
+		if len(args) != 0 {
+			return errors.New("version takes no arguments")
+		}
 		fmt.Printf("vpskit %s (%s/%s), tested sing-box %s\n", model.Version, runtime.GOOS, runtime.GOARCH, model.CoreVersion)
 		return nil
 	case "init":
@@ -245,7 +258,7 @@ func run(ctx context.Context, args []string) (err error) {
 	case "validate":
 		f := fs(cmd)
 		source := f.String("config", "", "")
-		_, e := parse(f, args)
+		e := parseOnlyFlags(f, args)
 		if e != nil {
 			return e
 		}
@@ -260,6 +273,12 @@ func run(ctx context.Context, args []string) (err error) {
 		return nil
 	case "render":
 		return render(args)
+	}
+	switch cmd {
+	case "configure", "status", "doctor", "logs", "renew", "recover", "recover-boot", "hop-clear", "serve":
+		if len(args) != 0 {
+			return fmt.Errorf("%s takes no arguments", cmd)
+		}
 	}
 	if e := requireRoot(); e != nil {
 		return e
@@ -336,7 +355,7 @@ func run(ctx context.Context, args []string) (err error) {
 		binary := f.String("core-file", "", "")
 		chain := f.String("chain-file", "", "")
 		key := f.String("key-file", "", "")
-		_, e := parse(f, args)
+		e := parseOnlyFlags(f, args)
 		if e != nil {
 			return e
 		}
@@ -368,7 +387,13 @@ func run(ctx context.Context, args []string) (err error) {
 			chain = ask("现有完整证书链文件", paths.Cert())
 			key = ask("现有证书私钥文件", paths.Key())
 		}
-		return activate(ctx, m, engine, s, fresh, token, "", chain, key, nil)
+		// A normal uninstall retains applied state but removes the core. The
+		// same configure entry must support reinstalling that saved deployment.
+		installCore, er := configureNeedsCore(paths, fresh)
+		if er != nil {
+			return er
+		}
+		return activate(ctx, m, engine, s, installCore, token, "", chain, key, nil)
 	case "hop-apply":
 		s, e := committed()
 		if e != nil {
@@ -412,7 +437,7 @@ func run(ctx context.Context, args []string) (err error) {
 	case "export":
 		f := fs(cmd)
 		dest := f.String("out", paths.Exports(), "")
-		_, e := parse(f, args)
+		e := parseOnlyFlags(f, args)
 		if e != nil {
 			return e
 		}
@@ -534,7 +559,7 @@ func run(ctx context.Context, args []string) (err error) {
 		f := fs(cmd)
 		yes := f.Bool("yes", false, "")
 		purge := f.Bool("purge", false, "")
-		_, e := parse(f, args)
+		e := parseOnlyFlags(f, args)
 		if e != nil {
 			return e
 		}
@@ -670,28 +695,22 @@ func activate(ctx context.Context, m *platform.Manager, engine *app.Engine, s *m
 				return er
 			}
 		}
-		if install {
+		if install || coreFile != "" {
 			if er := replaceCore(c, s.CoreVersion, coreFile); er != nil {
-				return er
-			}
-			exe, er := os.Executable()
-			if er != nil {
-				return er
-			}
-			if exe != paths.Self {
-				b, er := readSource(exe, 128<<20)
-				if er != nil {
-					return er
-				}
-				if er = store.Atomic(paths.Self, b, 0755); er != nil {
-					return er
-				}
-			}
-			if er = m.Install(c); er != nil {
 				return er
 			}
 		}
 		if er := verifyCoreVersion(c, paths.Core(), s.CoreVersion); er != nil {
+			return er
+		}
+		// A release's default configure path is also a manager update on an
+		// existing installation. Refresh executable and unit definitions inside
+		// the same rollback boundary without implicitly upgrading the core.
+		exe, er := os.Executable()
+		if er != nil {
+			return er
+		}
+		if er = refreshManager(c, m, exe); er != nil {
 			return er
 		}
 		return cert.Ensure(c, s, paths, cert.Options{Token: token})
@@ -707,6 +726,36 @@ func activate(ctx context.Context, m *platform.Manager, engine *app.Engine, s *m
 		fmt.Println("云安全组还需放行 UDP 跳跃范围：", n.Hop)
 	}
 	return nil
+}
+func refreshManager(ctx context.Context, m *platform.Manager, source string) error {
+	if err := installManager(source, m.Paths.Self); err != nil {
+		return err
+	}
+	return m.Install(ctx)
+}
+func configureNeedsCore(p model.Paths, fresh bool) (bool, error) {
+	_, err := os.Stat(p.Core())
+	if errors.Is(err, os.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return fresh, nil
+}
+func installManager(source, destination string) error {
+	src, err := os.Stat(source)
+	if err != nil {
+		return err
+	}
+	if dst, err := os.Stat(destination); err == nil && os.SameFile(src, dst) {
+		return nil
+	}
+	b, err := readSource(source, 128<<20)
+	if err != nil {
+		return err
+	}
+	return store.Atomic(destination, b, 0755)
 }
 func probeTargets(ctx context.Context, s *model.State) error {
 	for _, kind := range []string{"reality", "anytls"} {
@@ -773,7 +822,9 @@ func initConfig(args []string) error {
 	fp := f.String("fingerprint", "chrome", "")
 	hop := f.String("hop", "", "")
 	ipv6 := f.Bool("ipv6", false, "")
-	_, e := parse(f, args)
+	email := f.String("email", "", "ACME email")
+	certificateMode := f.String("certificate-mode", "cloudflare", "cloudflare or files")
+	e := parseOnlyFlags(f, args)
 	if e != nil {
 		return e
 	}
@@ -788,6 +839,8 @@ func initConfig(args []string) error {
 	s.Domain = *domain
 	s.Fingerprint = *fp
 	s.IPv6 = *ipv6
+	s.Email = *email
+	s.CertificateMode = *certificateMode
 	s.Nodes["ws"].Host = *ws
 	if *ws == "" {
 		s.Nodes["ws"].Host = *domain
@@ -830,7 +883,7 @@ func render(args []string) error {
 	source := f.String("config", "", "")
 	dest := f.String("out", "", "")
 	root := f.String("root", "", "离线证书路径前缀")
-	_, e := parse(f, args)
+	e := parseOnlyFlags(f, args)
 	if e != nil {
 		return e
 	}

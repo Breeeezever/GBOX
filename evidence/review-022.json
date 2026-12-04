@@ -1,0 +1,79 @@
+{
+  "date": "2026-12-04",
+  "version": "0.2.2",
+  "windows": {
+    "test_pass_events": 531,
+    "skips": 5,
+    "packages": 11,
+    "failures": 0
+  },
+  "linux_wsl": {
+    "failures": 0,
+    "test_pass_events": 537,
+    "skips": 0,
+    "packages": 11,
+    "distribution": "Ubuntu 24.04"
+  },
+  "last_cli_regression": "Passed separately after adding retained-state reinstall",
+  "systemd": "Real user-manager job scheduling with temporary script processes; no boot enablement",
+  "bootstrap": {
+    "unsafe_archive_subcases": 3,
+    "network": "offline stubs",
+    "test_methods": 5
+  },
+  "raw_logs": [
+    {
+      "sha256": "16e8d7572579801a2bc4d664b160b9f94fa0dfdfbd72d28f10f2362686e86e73",
+      "name": "windows-tests.jsonl"
+    },
+    {
+      "sha256": "38886a5030967c872e952e30bb1ff7a7f094273435b3b4c9c87cf4f2d8eb8ebb",
+      "name": "app.log"
+    },
+    {
+      "sha256": "12fa9ec470ee7f9913ae75747231c762716f85bcd5fc894952fa472c6b95a6a2",
+      "name": "backup.log"
+    },
+    {
+      "sha256": "e2d10e6f26ed4352b07b0f86ae96a6d54a08276aaa950b96bd9905efd6f94215",
+      "name": "cert.log"
+    },
+    {
+      "sha256": "f4657feb2f6fd491b8968d40165da5cce921feac822282432229fbaaa1181d52",
+      "name": "client.log"
+    },
+    {
+      "sha256": "2634826e91c4949569208d617bb65487e6cc5dfafbba5f36d19a72d59df988f3",
+      "name": "core.log"
+    },
+    {
+      "sha256": "efbe99a64182d8062fa4d6e2a9077927139853b30e5233ffdd05d37247a88340",
+      "name": "model.log"
+    },
+    {
+      "sha256": "d21a5505a83ae094413d07a280cad40e547a008c616204808380aad8b92b792f",
+      "name": "platform.log"
+    },
+    {
+      "sha256": "b500a3ceb154c2de9b19beba212ced8c0c20a38c58bd2d5053f3c9284c7b17e9",
+      "name": "store.log"
+    },
+    {
+      "sha256": "d25419bad92e2e54994c917dfc24907a5264d0deecadbdd540b8236766fd6f07",
+      "name": "tests.log"
+    },
+    {
+      "sha256": "e1529246e1336f3add46dba6ad9b5a0233ccf2b1a35ba438d761f11d91d1bac6",
+      "name": "vpskit.log"
+    },
+    {
+      "sha256": "2e32f30a35158811214a0a4b485b04a24742362b822e5e0a7f790171df57288e",
+      "name": "web.log"
+    }
+  ],
+  "limitations": [
+    "No target VPS root installation or reboot",
+    "No live Cloudflare/ACME or production DNS",
+    "No OpenRC/arm64 runtime, nft/BBR, CDN or WAN validation"
+  ]
+}

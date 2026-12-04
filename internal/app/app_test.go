@@ -69,6 +69,28 @@ func put(t *testing.T, path string, b []byte) {
 		t.Fatal(e)
 	}
 }
+func TestCorruptRecoveryDoesNotStopRunningServices(t *testing.T) {
+	p, _ := fixture(t)
+	put(t, p.State(), []byte("old"))
+	f := &fakeServices{}
+	e := &Engine{Paths: p, Services: f}
+	tx, err := store.Begin(e.JournalDir(), e.roots(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(tx.Dir, tx.Journal.Entries[0].Blob)); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Recover(context.Background()); err == nil {
+		t.Fatal("accepted missing snapshot")
+	}
+	if f.stops != 0 || f.starts != 0 {
+		t.Fatal("recovery disrupted services without a usable snapshot")
+	}
+	if _, err := os.Stat(e.JournalDir()); err != nil {
+		t.Fatal("lost recovery evidence")
+	}
+}
 func TestFailedApplyRestoresEditedStateCoreCertAndExports(t *testing.T) {
 	for _, phase := range []string{"check", "start", "healthy", "hop", "enable"} {
 		t.Run(phase, func(t *testing.T) {

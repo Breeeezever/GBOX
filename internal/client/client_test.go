@@ -338,7 +338,7 @@ func TestRenderAnyTLSOnlyAndDisabledNodes(t *testing.T) {
 	mihomo := document(t, files, "mihomo.yaml")
 	equal(t, len(indexed(t, mihomo, "proxies", "name")), 0)
 	group := mihomo["proxy-groups"].([]any)[0].(map[string]any)
-	equal(t, group["proxies"], []any{"DIRECT"})
+	equal(t, group["proxies"], []any{"REJECT"})
 	equal(t, len(files["links.txt"]), 0)
 }
 

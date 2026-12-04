@@ -41,6 +41,9 @@ func (e *Engine) roots() []string {
 func (e *Engine) JournalDir() string { return filepath.Join(e.Paths.Data, "transaction") }
 func (e *Engine) rollback(ctx context.Context, t *store.Transaction, touched bool) error {
 	var errs []error
+	if er := t.ValidateSnapshot(); er != nil {
+		return er
+	}
 	if er := t.ClearActivating(); er != nil {
 		return er
 	}

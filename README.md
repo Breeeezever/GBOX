@@ -1,10 +1,10 @@
 # GBOX
 
-面向个人 Linux VPS 的 sing-box 配置与部署管理器，MIT 独立实现。管理器和 sing-box 核心是两个独立程序；默认核心版本为 1.14.7。当前管理器版本为 0.2.1。项目以 GBOX 名义维护；现有 Go module、命令 vpskit、服务名和 /etc/vpskit 等路径保留，以避免更名影响配置与恢复。
+面向个人 Linux VPS 的 sing-box 配置与部署管理器，MIT 独立实现。管理器和 sing-box 核心是两个独立程序；默认核心版本为 1.14.7。当前管理器版本为 0.2.2。项目以 GBOX 名义维护；现有 Go module、命令 vpskit、服务名和 /etc/vpskit 等路径保留，以避免更名影响配置与恢复。
 
 **验证边界：目前没有完成真实 Linux VPS 安装、真实公网 ACME 签发/续期、真实 Cloudflare DNS 修改或外部客户端连通性验收。交叉编译、离线配置检查和本地模拟测试不能证明这些能力在生产环境可用。** 实际验收应参考 docs/ACCEPTANCE.md；请先在可重建的测试 VPS 验证。
 
-本版本已修复上一候选版发现的问题：sing-box 四协议、Mihomo 三协议真实核心回环连续三轮通过；HY2 的错误 CA 和错误域名会被拒绝。启动任务使用固定依赖，再按恢复后的配置决定是否运行可选服务，避免拓扑变化后漏启动。详细证据、Linux 实机未验证项见 TEST-REPORT.md 和 docs/ACCEPTANCE.md。
+0.2.2 修复了管理器更新遗漏、AnyTLS-only 导出静默直连、损坏快照恢复顺序和 systemd 启动限速恢复问题，并为 CI/Release 加入固定摘要的真实协议测试。Windows、Ubuntu WSL2 的回环测试与真实 systemd 用户级调度测试分别验收；后者使用临时进程，不能替代 VPS 部署验收。详细变更见 [CHANGELOG.md](CHANGELOG.md)，参考项目对照见 [docs/REVIEW-022.md](docs/REVIEW-022.md)。
 
 ## 能做什么
 
@@ -15,6 +15,21 @@
 - 交互配置、应用与恢复事务、显式核心升级、凭据轮换、加密备份与新机恢复、续期调度和 BBR 控制。
 
 没有公开订阅接口。客户端导出包含凭据，默认只保存在本机私有目录；不要放到网站目录或公开代码仓库。默认站点目录是 /var/lib/vpskit/site。
+
+仅启用 AnyTLS + REALITY 时，Mihomo 导出会明确使用 REJECT，避免静默直连；请导入 sing-box JSON。VLESS 采用官方 sing-box 的 REALITY + Vision，不包含 Xray 的 VLESS Encryption 字段。
+
+## 只部署双协议
+
+在解压后的发行目录生成配置，替换示例地址、域名和邮箱：
+
+~~~sh
+./vpskit-linux-amd64 init --out node.json --server 203.0.113.10 \
+  --domain origin.example.com --only reality,anytls --email admin@example.com
+./vpskit-linux-amd64 validate --config node.json
+sh ./install.sh install --config node.json --token-file /root/cloudflare-token
+~~~
+
+默认使用自己的域名与本机 TLS 站点，TCP 端口为 443 和 9443。若选择外部 REALITY 目标，在 init 时增加 `--external-sni target.example.net`，换成从目标 VPS 验证通过的 TLS 1.3/h2 域名；双协议 external-only 不申请本地证书，也不需要 Token。已有证书可通过 `--certificate-mode files` 生成配置，再在安装时传入 `--chain-file` / `--key-file`。
 
 ## 平台、网络与证书
 
@@ -50,7 +65,7 @@ systemd 使用续期 timer；OpenRC 使用 daily periodic / crond。renew 在需
 
 ## 从 GBOX 安装
 
-源码、安装入口、版本发布与后续更新统一在 Breeeezever/GBOX 维护。当前先公开源码，首次 Release 尚未发布；下面的下载入口需在对应 Release 资产发布后使用。源码上传不代表完成 Linux 部署验收。
+源码、安装入口、版本发布与后续更新统一在 Breeeezever/GBOX 维护。下载入口只读取已发布的稳定 Release；未发布的版本号会报错。源码上传不代表完成 Linux 部署验收。
 
 在测试 VPS 上下载并审阅入口，再运行：
 
@@ -59,14 +74,14 @@ curl -fsSL https://raw.githubusercontent.com/Breeeezever/GBOX/main/bootstrap.sh 
 sh gbox-install.sh
 ~~~
 
-bootstrap.sh 从本仓库稳定 Release 下载管理器发行包、检查 SHA256，随后交给本地 install.sh。默认使用最新稳定 Release；可通过 GBOX_VERSION=0.2.1 sh gbox-install.sh 固定版本。安装参数会传给管理器，例如 sh gbox-install.sh install --config node.json --token-file /root/cloudflare-token。没有 Release、下载失败或校验不符时停止。需要 curl、GNU tar、系统 CA 及基本 Shell 工具；Alpine 需预先执行 apk add tar，BusyBox tar 不支持此下载入口。脚本不会自动安装系统软件。
+bootstrap.sh 从本仓库稳定 Release 下载管理器发行包、检查 SHA256，随后交给本地 install.sh。默认使用最新稳定 Release；可通过 GBOX_VERSION=0.2.2 sh gbox-install.sh 固定版本。安装参数会传给管理器，例如 sh gbox-install.sh install --config node.json --token-file /root/cloudflare-token。没有 Release、下载失败或校验不符时停止。需要 curl、GNU tar、系统 CA 及基本 Shell 工具；Alpine 需预先执行 apk add tar，BusyBox tar 不支持此下载入口。脚本不会自动安装系统软件。
 
 也可从本仓库 Releases 手动下载 GBOX-VERSION-linux-amd64-arm64.tar.gz 和同版本 SHA256SUMS，在可信管理员可写的目录校验、解压并运行：
 
 ~~~sh
 sha256sum -c SHA256SUMS
-tar -xzf GBOX-0.2.1-linux-amd64-arm64.tar.gz
-cd GBOX-0.2.1
+tar -xzf GBOX-0.2.2-linux-amd64-arm64.tar.gz
+cd GBOX-0.2.2
 sh ./install.sh
 ~~~
 
@@ -76,7 +91,7 @@ sh ./install.sh
 
 ~~~sh
 chmod u+x ./vpskit-linux-amd64
-./vpskit-linux-amd64 init --out node.json --server 203.0.113.10 --domain origin.example.com --ws-domain ws.example.com
+./vpskit-linux-amd64 init --out node.json --server 203.0.113.10 --domain origin.example.com --ws-domain ws.example.com --email admin@example.com
 ./vpskit-linux-amd64 validate --config node.json
 ./vpskit-linux-amd64 render --config node.json --out ./review
 ~~~
@@ -156,6 +171,8 @@ sh scripts/release.sh
 scripts/release.sh 在新的 dist/ 目录构建 Linux amd64/arm64 发行包、内部文件清单和外层归档清单。首次构建需要下载 go.mod/go.sum 锁定的依赖；运行管理器不需要 Go 或 Python。scripts/package.ps1 保留为早期专用 Windows 离线打包工具，它依赖工作区便携工具链；通用构建请使用上面的命令。
 
 GitHub Actions 的 CI 执行测试、静态检查和交叉构建；版本标签 vVERSION 触发 Release 流程，标签必须匹配 internal/model/model.go 中的版本。源码推送不会自动发布版本或修改 VPS。vpskit upgrade VERSION 更新的是 sing-box 核心；管理器版本更新通过新 GBOX 发行包的安装/配置事务完成，二者分别管理。
+
+从新发行包再次运行 `sh install.sh` 可更新管理器并审阅现有配置；回车保留节点凭据。管理器和服务定义在同一事务中更新，失败共同恢复；不会自动改变已配置的 sing-box 核心版本。Linux CI/Release 另外运行已固定 SHA256 的双核心真实回环、Go race 检查和离线安装包拒绝测试。
 
 真实核心回环测试需另设 VPSKIT_TEST_BINARY、VPSKIT_SING_BOX、VPSKIT_MIHOMO，缺少时相关用例明确跳过。复现方法及 Linux 实机验收矩阵见 docs/ACCEPTANCE.md；已有本机验收报告见 TEST-REPORT.md。
 

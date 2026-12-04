@@ -39,10 +39,19 @@ jobs:
         run: go test -mod=readonly ./...
       - name: Vet
         run: go vet -mod=readonly ./...
+      - name: Fetch verified protocol test cores
+        run: python3 scripts/fetch-test-cores.py "$RUNNER_TEMP/gbox-cores"
+      - name: Real protocol loopback and race checks
+        env:
+          VPSKIT_SING_BOX: ${{ runner.temp }}/gbox-cores/sing-box
+          VPSKIT_MIHOMO: ${{ runner.temp }}/gbox-cores/mihomo
+        run: go test -mod=readonly -race -count=1 ./...
       - name: Build and package
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: sh scripts/release.sh "$RELEASE_TAG"
+      - name: Offline installer archive tests
+        run: python3 scripts/test-bootstrap.py
       - name: Publish release assets
         env:
           GH_TOKEN: ${{ github.token }}

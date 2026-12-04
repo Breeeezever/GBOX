@@ -1,6 +1,8 @@
 # Builds and local editor state
 /dist/
 /build/
+/.ci-bin/
+__pycache__/
 /.cache/
 /.idea/
 /.vscode/

@@ -55,7 +55,7 @@ type testPair struct {
 	leaf      *x509.Certificate
 }
 
-func makePair(t *testing.T, serial int64, names []string, from, to time.Time, usages []x509.ExtKeyUsage) testPair {
+func makePair(t *testing.T, serial int64, names []string, from, to time.Time, usages []x509.ExtKeyUsage, configure ...func(*x509.Certificate)) testPair {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -65,6 +65,9 @@ func makePair(t *testing.T, serial int64, names []string, from, to time.Time, us
 		SerialNumber: big.NewInt(serial), Subject: pkix.Name{CommonName: names[0]},
 		DNSNames: names, NotBefore: from, NotAfter: to,
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: usages,
+	}
+	for _, change := range configure {
+		change(template)
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {

@@ -1,0 +1,129 @@
+{
+  "date": "2026-12-04",
+  "timezone": "Asia/Shanghai",
+  "baseline_commit": "93c3af177bc755d45304d01deabd73c1e03b44f2",
+  "status": "local_validation_for_v0.2.4",
+  "confirmed_and_fixed_findings": 4,
+  "windows_amd64": {
+    "packages_passed": 11,
+    "test_pass_events": 572,
+    "test_skip_events": 5,
+    "fail_events": 0,
+    "skipped_tests": [
+      "TestCorruptSnapshotNeverMutatesLiveFiles/symlink",
+      "TestHandlerRejectsSymlinks",
+      "TestSourceAndRestoreSymlinksRejected/source-site",
+      "TestSourceAndRestoreSymlinksRejected/restore-parent",
+      "TestSourceAndRestoreSymlinksRejected/restore-target"
+    ],
+    "log_sha256": "32e3f086982fa54c42f9078e8125622aa3e38c7a6f0c9cf2b6c59b0e2d433e66"
+  },
+  "ubuntu_wsl2_amd64": {
+    "packages_passed": 11,
+    "test_pass_events": 575,
+    "test_skip_events": 0,
+    "fail_events": 0,
+    "logs": {
+      "app.log": "d22c9e97965082fe628e4be4a48097c047ca8aedcb4181eae6bd5b37c70789f4",
+      "backup.log": "efde4d24ad4abb8a99374cca26f8d16a38eaa3fb34e104566f043517bef3f960",
+      "cert.log": "48fec4431e0445c201bbb3ae8edbe9f49aad53bc772dd79bfbf44a370cbdba58",
+      "client.log": "2dd0563aa6c70eccdc48d23ce89c061fdae7566b09c141592b749472f7dd4231",
+      "core.log": "cd4e37138b1edee0fbb15dadc12e5892cbf1b3012e5bc9b44254bff3474d0fa0",
+      "model.log": "ecaf0611eb0d91090a25a055e45652dd87156e39f6ce9b47fd5fdbb3c2448d30",
+      "platform.log": "b5f7b8f1a060a432b315d7dbb779209510660bd393efe0001fae61f20cb0913a",
+      "store.log": "2974a95ca72c008d7bb21fa9967ed19b8e6680b45da10f21af02d7ba09feeea1",
+      "tests.log": "9ef1e74a8e37cd7956eff26ac767be225a7575c5b4cdd3503682060ec4e2decd",
+      "vpskit.log": "1c38fe24f7edf1c092f01e0484df1487a2e02311d4705ba1afbd50f1ddaa5192",
+      "web.log": "d055969fadcef52cfb9a103b3b323ff710acbe7c2d2020bc4c9484077e04f9ce"
+    }
+  },
+  "native_cores_enabled": [
+    "sing-box 1.14.7",
+    "Mihomo 1.19.34"
+  ],
+  "go_vet": "passed",
+  "git_diff_check": "passed",
+  "cross_builds": [
+    "linux/amd64",
+    "linux/arm64"
+  ],
+  "race_on_current_changes": "not run locally; final commit is checked by the v0.2.4 CI/Release workflows",
+  "reproduction_logs_sha256": {
+    "deep-review-before.log": "a358df38cc7f7b496d026fd958251e0c502f355f2c70a04c4bf33b20a0c05b1f",
+    "deep-review-tls-before.log": "14ee7d8eab9b138ffc48f1f8ba1860f5863f74baf6f03c5336a8694cadd6e4a5"
+  },
+  "mihomo_original_name_reproduction": [
+    {
+      "name": "REJECT",
+      "render_exit": 0,
+      "mihomo_exit": 1
+    },
+    {
+      "name": "REJECT-DROP",
+      "render_exit": 0,
+      "mihomo_exit": 1
+    },
+    {
+      "name": "PASS",
+      "render_exit": 0,
+      "mihomo_exit": 1
+    },
+    {
+      "name": "COMPATIBLE",
+      "render_exit": 0,
+      "mihomo_exit": 1
+    },
+    {
+      "name": "GLOBAL",
+      "render_exit": 0,
+      "mihomo_exit": 0
+    },
+    {
+      "name": "normal-node",
+      "render_exit": 0,
+      "mihomo_exit": 0
+    }
+  ],
+  "updated_cli_name_validation": [
+    {
+      "name": "REJECT",
+      "expected_accepted": false,
+      "exit_code": 1
+    },
+    {
+      "name": "REJECT-DROP",
+      "expected_accepted": false,
+      "exit_code": 1
+    },
+    {
+      "name": "PASS",
+      "expected_accepted": false,
+      "exit_code": 1
+    },
+    {
+      "name": "COMPATIBLE",
+      "expected_accepted": false,
+      "exit_code": 1
+    },
+    {
+      "name": "GLOBAL",
+      "expected_accepted": true,
+      "exit_code": 0
+    },
+    {
+      "name": "normal-node",
+      "expected_accepted": true,
+      "exit_code": 0
+    }
+  ],
+  "limitations": [
+    "no root VPS installation/reboot",
+    "no OpenRC execution",
+    "no arm64 execution",
+    "no production Cloudflare/ACME",
+    "no nft/BBR execution",
+    "no CDN/public network acceptance",
+    "no cross-host restore"
+  ],
+  "validation_scope": "Full local regression covered the fixes before the version-only bump to 0.2.4. The final version is verified by CLI smoke tests and CI/Release."
+}

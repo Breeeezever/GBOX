@@ -286,7 +286,10 @@ func validate(s *State) error {
 			return fmt.Errorf("certificate_mode must be cloudflare or files")
 		}
 	}
-	names := map[string]bool{"proxy": true, "direct": true, "local": true}
+	// These names are owned by generated groups/inbounds or Mihomo's builtins.
+	// A native sing-box check alone cannot detect a Mihomo export collision.
+	names := map[string]bool{"proxy": true, "direct": true, "local": true,
+		"reject": true, "reject-drop": true, "pass": true, "compatible": true}
 	enabled := 0
 	for _, k := range kindOrder {
 		n := s.Nodes[k]

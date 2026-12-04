@@ -72,6 +72,8 @@ type Transaction struct {
 	Journal Journal
 }
 
+const maxJournalBytes = 4 << 20
+
 func validRoot(path string) bool {
 	a, e := filepath.Abs(path)
 	return e == nil && filepath.Dir(a) != a && len(a) > 3
@@ -217,6 +219,11 @@ func (t *Transaction) save() error {
 	if e != nil {
 		return e
 	}
+	// Never publish a journal that Open cannot read after an interrupted apply.
+	// Many tiny site assets can exceed this before the snapshot byte limit.
+	if len(b) > maxJournalBytes {
+		return fmt.Errorf("transaction metadata exceeds 4 MiB; reduce managed file count or path lengths")
+	}
 	return Atomic(filepath.Join(t.Dir, "journal.json"), b, 0600)
 }
 func Open(dir string, allowed []string) (*Transaction, error) {
@@ -225,11 +232,11 @@ func Open(dir string, allowed []string) (*Transaction, error) {
 		return nil, e
 	}
 	defer f.Close()
-	b, e := io.ReadAll(io.LimitReader(f, (4<<20)+1))
+	b, e := io.ReadAll(io.LimitReader(f, maxJournalBytes+1))
 	if e != nil {
 		return nil, e
 	}
-	if len(b) > 4<<20 {
+	if len(b) > maxJournalBytes {
 		return nil, fmt.Errorf("transaction metadata too large")
 	}
 	t := &Transaction{Dir: dir}

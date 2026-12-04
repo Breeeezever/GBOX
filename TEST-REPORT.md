@@ -1,4 +1,24 @@
-# GBOX 0.2.3 验收报告
+# GBOX 0.2.4 验收报告
+
+2026-12-04，修复自动续期丢失编辑、Mihomo 节点保留名冲突、事务日志写读上限不一致及证书热加载校验缺口。
+
+| 检查 | 结果 |
+| --- | --- |
+| Windows amd64 全量，CLI 与双核心启用 | 11 包通过；572 个测试 PASS 事件、5 个符号链接权限 SKIP、0 FAIL |
+| Ubuntu 24.04 WSL2 amd64 全量，CLI 与双核心启用 | 11 包通过；575 个测试 PASS 事件、0 SKIP、0 FAIL |
+| 新增回归 | 续期成功/回滚保留编辑、启动恢复保留不完整草稿、拒绝维护模式改变部署、保留名拒绝、超限日志保持旧记录、TLS 扩展正反向对照通过 |
+| 真实协议与系统调度 | sing-box 四协议、Mihomo 三协议、HY2 错误 CA/域名拒绝、私网 TCP/UDP 路由、用户级 systemd 用例通过 |
+| 静态检查与构建 | go vet、git diff --check、Linux amd64/arm64 构建通过 |
+
+PASS 事件含子测试。本地全量验证在版本号从 0.2.3 更新为 0.2.4 前执行，修复代码保持一致；版本更新后的 CLI 入口另行验证。日志摘要与复现证据见 [evidence/review-deep-20261204.json](evidence/review-deep-20261204.json)，问题详情见 [深入审阅报告](docs/REVIEW-DEEP-20261204.md)。
+
+本地没有原生 Linux Go/GCC 工具链，未执行 race。GitHub CI 与 Release 均对最终提交执行真实双核心回环和 `go test -race -count=1 ./...`，并检查安装归档及双架构构建；结果见 [v0.2.4 Actions](https://github.com/Breeeezever/GBOX/actions?query=branch%3Av0.2.4)，不以旧版本 CI 代替。
+
+仍未验收真实 root VPS 安装/整机重启、OpenRC 调度、arm64 执行、生产 Cloudflare/ACME、nft/BBR、CDN、公网和跨机恢复。
+
+---
+
+# GBOX 0.2.3 历史验收报告
 
 2026-12-04，新增单节点操作与私网域名路由修复后的完整回归：
 

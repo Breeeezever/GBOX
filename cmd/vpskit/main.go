@@ -379,7 +379,7 @@ func run(ctx context.Context, args []string) (err error) {
 			fmt.Println("配置未改变，无需重启。")
 			return nil
 		}
-		return activate(ctx, m, engine, candidate, false, nodeChange.token, "", nodeChange.chain, nodeChange.key, nil)
+		return activate(ctx, m, engine, candidate, false, nodeChange.token, "", nodeChange.chain, nodeChange.key, app.Options{})
 	case "install", "apply":
 		f := fs(cmd)
 		source := f.String("config", paths.State(), "")
@@ -395,7 +395,7 @@ func run(ctx context.Context, args []string) (err error) {
 		if e != nil {
 			return e
 		}
-		return activate(ctx, m, engine, s, cmd == "install", *token, *binary, *chain, *key, nil)
+		return activate(ctx, m, engine, s, cmd == "install", *token, *binary, *chain, *key, app.Options{})
 	case "configure":
 		s, e := model.Load(paths.Applied())
 		fresh := errors.Is(e, os.ErrNotExist)
@@ -425,7 +425,7 @@ func run(ctx context.Context, args []string) (err error) {
 		if er != nil {
 			return er
 		}
-		return activate(ctx, m, engine, s, installCore, token, "", chain, key, nil)
+		return activate(ctx, m, engine, s, installCore, token, "", chain, key, app.Options{})
 	case "hop-apply":
 		s, e := committed()
 		if e != nil {
@@ -491,7 +491,7 @@ func run(ctx context.Context, args []string) (err error) {
 			fmt.Println("证书尚不需要续期")
 			return nil
 		}
-		return activate(ctx, m, engine, s, false, "", "", "", "", nil)
+		return activate(ctx, m, engine, s, false, "", "", "", "", app.Options{PreserveEditable: true})
 	case "backup":
 		f := fs(cmd)
 		pf := f.String("password-file", "", "")
@@ -539,7 +539,7 @@ func run(ctx context.Context, args []string) (err error) {
 		delete(files, "state.json")
 		delete(files, "applied-state.json")
 		assets := func(context.Context) error { return backup.RestoreAssets(paths, files) }
-		return activate(ctx, m, engine, &s, true, *token, "", "", "", assets)
+		return activate(ctx, m, engine, &s, true, *token, "", "", "", app.Options{Prepare: assets})
 	case "upgrade":
 		if len(args) != 1 {
 			return errors.New("upgrade 需要指定版本 1.x.y")
@@ -552,7 +552,7 @@ func run(ctx context.Context, args []string) (err error) {
 		if e = model.Validate(s); e != nil {
 			return e
 		}
-		return activate(ctx, m, engine, s, false, "", "", "", "", func(c context.Context) error { return replaceCore(c, s.CoreVersion, "") })
+		return activate(ctx, m, engine, s, false, "", "", "", "", app.Options{Prepare: func(c context.Context) error { return replaceCore(c, s.CoreVersion, "") }})
 	case "rotate":
 		if len(args) != 1 {
 			return errors.New("rotate 需要 reality|anytls|ws|hy2|all")
@@ -581,7 +581,7 @@ func run(ctx context.Context, args []string) (err error) {
 		if !found {
 			return errors.New("无效协议")
 		}
-		return activate(ctx, m, engine, s, false, "", "", "", "", nil)
+		return activate(ctx, m, engine, s, false, "", "", "", "", app.Options{})
 	case "bbr":
 		if len(args) != 1 {
 			return errors.New("bbr 需要 on|off|status")
@@ -673,7 +673,7 @@ func verifyCoreVersion(ctx context.Context, binary, version string) error {
 	}
 	return errors.New("已安装核心版本与配置不一致；请用 upgrade 显式升级")
 }
-func activate(ctx context.Context, m *platform.Manager, engine *app.Engine, s *model.State, install bool, tokenFile, coreFile, chainFile, keyFile string, assets func(context.Context) error) error {
+func activate(ctx context.Context, m *platform.Manager, engine *app.Engine, s *model.State, install bool, tokenFile, coreFile, chainFile, keyFile string, options app.Options) error {
 	if e := model.Validate(s); e != nil {
 		return e
 	}
@@ -708,6 +708,7 @@ func activate(ctx context.Context, m *platform.Manager, engine *app.Engine, s *m
 			return e
 		}
 	}
+	assets := options.Prepare
 	prepare := func(c context.Context) error {
 		if assets != nil {
 			if er := assets(c); er != nil {
@@ -747,7 +748,8 @@ func activate(ctx context.Context, m *platform.Manager, engine *app.Engine, s *m
 		}
 		return cert.Ensure(c, s, paths, cert.Options{Token: token})
 	}
-	if e = engine.Apply(ctx, s, app.Options{Prepare: prepare}); e != nil {
+	options.Prepare = prepare
+	if e = engine.Apply(ctx, s, options); e != nil {
 		return e
 	}
 	fmt.Println("已应用配置，客户端文件：", paths.Exports())

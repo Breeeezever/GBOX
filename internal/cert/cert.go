@@ -242,6 +242,20 @@ func loadAndValidate(p model.Paths, names []string, now time.Time, remaining tim
 }
 
 func validatePEM(chain, key []byte, names []string, now time.Time, remaining time.Duration) (*x509.Certificate, error) {
+	pair, err := validatedPair(chain, key, names, now, remaining)
+	if err != nil {
+		return nil, err
+	}
+	return pair.Leaf, nil
+}
+
+// ValidatePair applies the same key, name, validity and TLS-purpose checks used
+// during provisioning to hot-reloaded material. It does not establish CA trust.
+func ValidatePair(chain, key []byte, names []string, now time.Time) (*tls.Certificate, error) {
+	return validatedPair(chain, key, names, now, 0)
+}
+
+func validatedPair(chain, key []byte, names []string, now time.Time, remaining time.Duration) (*tls.Certificate, error) {
 	pair, err := tls.X509KeyPair(chain, key)
 	if err != nil {
 		return nil, fmt.Errorf("invalid TLS pair: %w", err)
@@ -283,7 +297,8 @@ func validatePEM(chain, key []byte, names []string, now time.Time, remaining tim
 			return nil, fmt.Errorf("certificate does not cover %q: %w", name, err)
 		}
 	}
-	return leaf, nil
+	pair.Leaf = leaf
+	return &pair, nil
 }
 
 func boundedClient(input *http.Client) *http.Client {

@@ -6,7 +6,7 @@ import (
 	"sort"
 )
 
-const Version = "0.2.3"
+const Version = "0.2.4"
 const CoreVersion = "1.14.7"
 
 var Kinds = []string{"reality", "anytls", "ws", "hy2"}

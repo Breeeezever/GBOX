@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"time"
 	"vpskit/internal/client"
 	"vpskit/internal/core"
@@ -33,7 +34,12 @@ type Engine struct {
 	Enabled        func(context.Context) (map[string]bool, error)
 	RestoreActive  func(context.Context, *model.State, map[string]bool) error
 }
-type Options struct{ Prepare func(context.Context) error }
+type Options struct {
+	Prepare func(context.Context) error
+	// Certificate maintenance must not apply or discard an independently edited
+	// state.json. This mode accepts only the existing committed configuration.
+	PreserveEditable bool
+}
 
 func (e *Engine) roots() []string {
 	return append([]string{e.Paths.Etc, e.Paths.Lib, e.Paths.Exports(), filepath.Join(e.Paths.Data, "site"), e.Paths.Self}, e.ExtraRoots...)
@@ -180,6 +186,18 @@ func (e *Engine) Apply(ctx context.Context, s *model.State, o Options) (err erro
 			return fmt.Errorf("existing editable state has no committed snapshot: export/import it on a fresh VPS; refusing unsafe overwrite")
 		}
 	}
+	if o.PreserveEditable {
+		applied, er := model.Load(e.Paths.Applied())
+		if er != nil {
+			return fmt.Errorf("maintenance requires an existing committed state: %w", er)
+		}
+		if er = model.Validate(applied); er != nil {
+			return er
+		}
+		if !reflect.DeepEqual(s, applied) {
+			return errors.New("maintenance cannot change the committed configuration")
+		}
+	}
 	active, er := e.Services.Status(ctx)
 	if er != nil {
 		return er
@@ -192,7 +210,7 @@ func (e *Engine) Apply(ctx context.Context, s *model.State, o Options) (err erro
 		}
 	}
 	overrides := map[string]store.SavedFile{}
-	if len(oldApplied) > 0 {
+	if len(oldApplied) > 0 && !o.PreserveEditable {
 		overrides[e.Paths.State()] = store.SavedFile{Data: oldApplied, Mode: 0600}
 	}
 	t, er := store.BeginWithOverrides(e.JournalDir(), e.roots(), active, enabled, overrides)
@@ -253,8 +271,10 @@ func (e *Engine) Apply(ctx context.Context, s *model.State, o Options) (err erro
 	if er != nil {
 		return er
 	}
-	if err = store.Atomic(e.Paths.State(), encoded, 0600); err != nil {
-		return err
+	if !o.PreserveEditable {
+		if err = store.Atomic(e.Paths.State(), encoded, 0600); err != nil {
+			return err
+		}
 	}
 	if err = store.Atomic(filepath.Join(e.Paths.Etc, "running-state.json"), encoded, 0600); err != nil {
 		return err

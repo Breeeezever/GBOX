@@ -3,13 +3,13 @@ package web
 import (
 	"crypto/sha256"
 	"crypto/tls"
-	"crypto/x509"
 	"fmt"
 	"io"
 	"os"
 	"sync"
 	"time"
 
+	"vpskit/internal/cert"
 	"vpskit/internal/model"
 )
 
@@ -71,36 +71,11 @@ func (c *certificateCache) reload() error {
 	if c.current != nil && certHash == c.certHash && keyHash == c.keyHash {
 		return nil
 	}
-	pair, err := tls.X509KeyPair(certPEM, keyPEM)
+	pair, err := cert.ValidatePair(certPEM, keyPEM, c.domains, time.Now())
 	if err != nil {
-		return fmt.Errorf("web: certificate and key do not form a valid pair")
+		return fmt.Errorf("web: invalid TLS material: %w", err)
 	}
-	leaf, err := x509.ParseCertificate(pair.Certificate[0])
-	if err != nil {
-		return fmt.Errorf("web: parse certificate")
-	}
-	now := time.Now()
-	if now.Before(leaf.NotBefore) || !now.Before(leaf.NotAfter) {
-		return fmt.Errorf("web: certificate is outside its validity period")
-	}
-	for _, domain := range c.domains {
-		if err := leaf.VerifyHostname(domain); err != nil {
-			return fmt.Errorf("web: certificate does not cover a required web domain")
-		}
-	}
-	if len(leaf.ExtKeyUsage) > 0 {
-		serverAuth := false
-		for _, usage := range leaf.ExtKeyUsage {
-			if usage == x509.ExtKeyUsageAny || usage == x509.ExtKeyUsageServerAuth {
-				serverAuth = true
-			}
-		}
-		if !serverAuth {
-			return fmt.Errorf("web: certificate is not valid for server authentication")
-		}
-	}
-	pair.Leaf = leaf
-	c.current, c.certHash, c.keyHash = &pair, certHash, keyHash
+	c.current, c.certHash, c.keyHash = pair, certHash, keyHash
 	return nil
 }
 

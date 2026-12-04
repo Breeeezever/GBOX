@@ -3,6 +3,7 @@
 import hashlib
 import io
 import os
+import re
 from pathlib import Path
 import subprocess
 import tarfile
@@ -10,7 +11,8 @@ import tempfile
 import unittest
 
 BOOTSTRAP = Path(__file__).resolve().parent.parent / "bootstrap.sh"
-VERSION = "0.2.2"
+VERSION = re.search(r'^const Version = "([0-9.]+)"$',
+                    (BOOTSTRAP.parent / "internal/model/model.go").read_text(), re.M).group(1)
 BUNDLE = f"GBOX-{VERSION}"
 ASSET = f"{BUNDLE}-linux-amd64-arm64.tar.gz"
 
@@ -25,14 +27,14 @@ class BootstrapTests(unittest.TestCase):
         self.result = self.root / "executed"
         self.env = dict(os.environ, PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}",
                         GBOX_VERSION=VERSION, GBOX_REPOSITORY="Breeeezever/GBOX",
-                        GBOX_TEST_FIXTURES=str(self.root), GBOX_TEST_RESULT=str(self.result))
+                        GBOX_TEST_FIXTURES=str(self.root), GBOX_TEST_RESULT=str(self.result), GBOX_TEST_VERSION=VERSION)
         self.tool("id", "#!/bin/sh\nprintf '0\\n'\n")
         self.tool("uname", "#!/bin/sh\ncase \"$1\" in -s) echo Linux;; -m) echo x86_64;; esac\n")
         self.tool("curl", """#!/usr/bin/env python3
 import os, pathlib, shutil, sys
 args = sys.argv[1:]
 if '--head' in args:
-    print('https://github.com/Breeeezever/GBOX/releases/tag/v0.2.2', end='')
+    print('https://github.com/Breeeezever/GBOX/releases/tag/v' + os.environ['GBOX_TEST_VERSION'], end='')
 else:
     source = pathlib.Path(os.environ['GBOX_TEST_FIXTURES']) / args[-1].rsplit('/',1)[1]
     shutil.copyfile(source, args[args.index('--output')+1])
@@ -46,7 +48,7 @@ else:
     def bundle(self, fault=""):
         archive = self.root / ASSET
         with tarfile.open(archive, "w:gz") as tar:
-            for name in ("install.sh", "vpskit-linux-amd64", "vpskit-linux-arm64", "SHA256SUMS"):
+            for name in ("install.sh", "vpskit-linux-amd64", "vpskit-linux-arm64", "SHA256SUMS", "CHANGELOG.md", "TEST-REPORT.md", "evidence/review-023.json"):
                 body = b"fixture\n"
                 if name == "install.sh":
                     body = b'#!/bin/sh\nprintf "%s\\n" "$PWD" "$@" > "$GBOX_TEST_RESULT"\ndirname "$0" >> "$GBOX_TEST_RESULT"\n'

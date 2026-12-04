@@ -75,6 +75,21 @@ func TestCLIOfflineLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	run(true, "validate", "--config", config)
+	preview := run(true, "node", "reality", "--port", "4443", "--config", config, "--dry-run")
+	if bytes.Contains(preview, []byte(s.Nodes["reality"].PrivateKey)) {
+		t.Fatal("CLI preview exposed private key")
+	}
+	candidateFile := filepath.Join(dir, "candidate.json")
+	run(true, "node", "reality", "--port", "4443", "--config", config, "--out", candidateFile)
+	candidate, err := model.Load(candidateFile)
+	if err != nil || candidate.Nodes["reality"].Port != 4443 || candidate.Nodes["reality"].UUID != s.Nodes["reality"].UUID {
+		t.Fatal("CLI candidate changed credentials or lost port", err)
+	}
+	run(true, "validate", "--config", candidateFile)
+	run(false, "node", "reality", "--enabled=false", "--config", config, "--out", config)
+	if unchanged, _ := os.ReadFile(config); !bytes.Equal(unchanged, data) {
+		t.Fatal("CLI node modified input")
+	}
 	out := filepath.Join(dir, "export")
 	run(true, "render", "--config", config, "--out", out)
 	expected, err := client.Render(s)

@@ -428,6 +428,10 @@ func waitTCP(t *testing.T, p *coreProcess, address string) {
 	t.Fatalf("listener %s not ready", address)
 }
 func fetchSOCKS(address string, port int, path string) (result string, problem error) {
+	return fetchSOCKSHost(address, "127.0.0.1", port, path)
+}
+
+func fetchSOCKSHost(address, host string, port int, path string) (result string, problem error) {
 	phase := "dial"
 	defer func() {
 		if problem != nil {
@@ -453,7 +457,18 @@ func fetchSOCKS(address string, port int, path string) (result string, problem e
 	if response[0] != 5 || response[1] != 0 {
 		return "", fmt.Errorf("SOCKS negotiation %v", response)
 	}
-	if _, err := conn.Write([]byte{5, 1, 0, 1, 127, 0, 0, 1, byte(port >> 8), byte(port)}); err != nil {
+	request := []byte{5, 1, 0}
+	if ip := net.ParseIP(host); ip != nil {
+		if v4 := ip.To4(); v4 != nil && !strings.Contains(host, ":") {
+			request = append(append(request, 1), v4...)
+		} else {
+			request = append(append(request, 4), ip.To16()...)
+		}
+	} else {
+		request = append(append(request, 3, byte(len(host))), []byte(host)...)
+	}
+	request = append(request, byte(port>>8), byte(port))
+	if _, err := conn.Write(request); err != nil {
 		return "", err
 	}
 	phase = "CONNECT response"

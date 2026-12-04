@@ -1,10 +1,10 @@
 # GBOX
 
-面向个人 Linux VPS 的 sing-box 配置与部署管理器，MIT 独立实现。管理器和 sing-box 核心是两个独立程序；默认核心版本为 1.14.7。当前管理器版本为 0.2.2。项目以 GBOX 名义维护；现有 Go module、命令 vpskit、服务名和 /etc/vpskit 等路径保留，以避免更名影响配置与恢复。
+面向个人 Linux VPS 的 sing-box 配置与部署管理器，MIT 独立实现。管理器和 sing-box 核心是两个独立程序；默认核心版本为 1.14.7。当前管理器版本为 0.2.3。项目以 GBOX 名义维护；现有 Go module、命令 vpskit、服务名和 /etc/vpskit 等路径保留，以避免更名影响配置与恢复。
 
 **验证边界：目前没有完成真实 Linux VPS 安装、真实公网 ACME 签发/续期、真实 Cloudflare DNS 修改或外部客户端连通性验收。交叉编译、离线配置检查和本地模拟测试不能证明这些能力在生产环境可用。** 实际验收应参考 docs/ACCEPTANCE.md；请先在可重建的测试 VPS 验证。
 
-0.2.2 修复了管理器更新遗漏、AnyTLS-only 导出静默直连、损坏快照恢复顺序和 systemd 启动限速恢复问题，并为 CI/Release 加入固定摘要的真实协议测试。Windows、Ubuntu WSL2 的回环测试与真实 systemd 用户级调度测试分别验收；后者使用临时进程，不能替代 VPS 部署验收。详细变更见 [CHANGELOG.md](CHANGELOG.md)，参考项目对照见 [docs/REVIEW-022.md](docs/REVIEW-022.md)。
+0.2.3 新增单节点启停与参数修改、只读预览和离线候选；修复域名解析到私网时绕过拦截的问题。两个参考项目的设计定位、源码位置、借鉴与取舍见 [docs/REVIEW-023.md](docs/REVIEW-023.md)，变更见 [CHANGELOG.md](CHANGELOG.md)，验证结果见 [TEST-REPORT.md](TEST-REPORT.md)。
 
 ## 能做什么
 
@@ -74,14 +74,14 @@ curl -fsSL https://raw.githubusercontent.com/Breeeezever/GBOX/main/bootstrap.sh 
 sh gbox-install.sh
 ~~~
 
-bootstrap.sh 从本仓库稳定 Release 下载管理器发行包、检查 SHA256，随后交给本地 install.sh。默认使用最新稳定 Release；可通过 GBOX_VERSION=0.2.2 sh gbox-install.sh 固定版本。安装参数会传给管理器，例如 sh gbox-install.sh install --config node.json --token-file /root/cloudflare-token。没有 Release、下载失败或校验不符时停止。需要 curl、GNU tar、系统 CA 及基本 Shell 工具；Alpine 需预先执行 apk add tar，BusyBox tar 不支持此下载入口。脚本不会自动安装系统软件。
+bootstrap.sh 从本仓库稳定 Release 下载管理器发行包、检查 SHA256，随后交给本地 install.sh。默认使用最新稳定 Release；可通过 GBOX_VERSION=0.2.3 sh gbox-install.sh 固定版本。安装参数会传给管理器，例如 sh gbox-install.sh install --config node.json --token-file /root/cloudflare-token。没有 Release、下载失败或校验不符时停止。需要 curl、GNU tar、系统 CA 及基本 Shell 工具；Alpine 需预先执行 apk add tar，BusyBox tar 不支持此下载入口。脚本不会自动安装系统软件。
 
 也可从本仓库 Releases 手动下载 GBOX-VERSION-linux-amd64-arm64.tar.gz 和同版本 SHA256SUMS，在可信管理员可写的目录校验、解压并运行：
 
 ~~~sh
 sha256sum -c SHA256SUMS
-tar -xzf GBOX-0.2.2-linux-amd64-arm64.tar.gz
-cd GBOX-0.2.2
+tar -xzf GBOX-0.2.3-linux-amd64-arm64.tar.gz
+cd GBOX-0.2.3
 sh ./install.sh
 ~~~
 
@@ -116,6 +116,29 @@ sh ./install.sh install --config node.json --token-file /root/cloudflare-token
 ## 日常命令与状态
 
 安装后的入口为 /usr/local/bin/vpskit。无参数进入菜单，也可使用下列命令；菜单项目以实际程序为准。
+
+单节点修改可用菜单第 14 项，或先预览再应用：
+
+~~~sh
+vpskit node reality --port 4443 --dry-run
+vpskit node reality --port 4443
+vpskit node anytls --enabled=false
+vpskit node anytls --enabled=true
+vpskit node reality --name "我的主节点" --fingerprint firefox
+vpskit node hy2 --hop 20000-20100 --hop-seconds 30
+vpskit node hy2 --hop=
+# 在本机生成独立候选，不修改 VPS；可在 Windows 构建版中执行：
+vpskit node reality --port 4443 --config node.json --out candidate.json
+vpskit render --config candidate.json --out ./candidate-review
+# 审阅后在 VPS 应用：
+vpskit apply --config candidate.json
+~~~
+
+`--enabled=false` 保留凭据；至少保留一个启用节点。修改停用节点参数时需同次传 `--enabled=true`。`--fingerprint=` 恢复全局指纹，HY2 不使用此选项。`--dry-run` 只检查字段和组合，不测试实际端口、证书或网络；不会自动恢复未完成事务。预览只显示非凭据字段。离线候选含原凭据，使用私有文件保存，且拒绝覆盖已有文件。
+
+实际修改沿用完整配置事务，联动服务、导出和跳跃规则，失败尝试共同回滚；当前名称/指纹变更也会走激活流程。相同设置不重启。若 `state.json` 有未应用编辑，先处理该编辑，避免单节点操作覆盖它。重新启用 WS/HY2/self REALITY 需要有效证书，可同时传 `--token-file` 或 `--chain-file` 与 `--key-file`。新增端口仍需自己放行云安全组。
+
+服务端通过系统 DNS 在私网规则前解析域名，再拒绝私网目标；已验证的本地 TCP/UDP 回归范围见测试报告。已有部署需运行新版 `apply` 或 `configure` 重新生成并应用配置，单纯下载新二进制不会改变正在运行的路由规则。
 
 ~~~text
 vpskit version

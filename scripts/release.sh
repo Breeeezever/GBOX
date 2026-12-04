@@ -25,7 +25,7 @@ check_dist() {
     fi
 }
 check_dist
-for item in install.sh README.md LICENSE THIRD-PARTY-NOTICES.md docs third-party; do
+for item in install.sh README.md CHANGELOG.md TEST-REPORT.md LICENSE THIRD-PARTY-NOTICES.md docs evidence third-party; do
     [ -e "$item" ] || fail "missing release input: $item"
 done
 
@@ -41,7 +41,7 @@ for arch in amd64 arm64; do
         -mod=readonly -trimpath -buildvcs=false \
         -o "$bundle/vpskit-linux-$arch" ./cmd/vpskit
 done
-for item in install.sh README.md LICENSE THIRD-PARTY-NOTICES.md docs third-party; do
+for item in install.sh README.md CHANGELOG.md TEST-REPORT.md LICENSE THIRD-PARTY-NOTICES.md docs evidence third-party; do
     cp -R "$item" "$bundle/$item"
 done
 # Older source trees keep the license texts only in third-party/.

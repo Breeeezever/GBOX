@@ -1,0 +1,79 @@
+{
+  "date": "2026-12-04",
+  "version": "0.2.3",
+  "windows": {
+    "packages": 11,
+    "pass_events": 554,
+    "skip": 5,
+    "fail": 0,
+    "log_sha256": "e7df15b1ac63cfb5e35da33f260ab94712b9bf21dd39e34b235fc478bc443cbe"
+  },
+  "linux": {
+    "environment": "Ubuntu-24.04 WSL2 amd64",
+    "packages": 11,
+    "pass_events": 560,
+    "skip": 0,
+    "fail": 0,
+    "systemd_user_test": "passed",
+    "log_hashes": [
+      {
+        "file": "app.log",
+        "sha256": "1465d4d3a958d6842f10e3c77da740c5112248a074c4e2097c845616c4a942d2"
+      },
+      {
+        "file": "backup.log",
+        "sha256": "d699d520112743e78129bf27664b77c87fe1d8fe23534b3dd31b18168570d6f7"
+      },
+      {
+        "file": "cert.log",
+        "sha256": "f74bd90a64adbbd7081855d1c15220161cae11d22dded377df570d98cb884d97"
+      },
+      {
+        "file": "client.log",
+        "sha256": "5c74f8005e68f8e20b35b7df28d912199d04f7de8e90679cd5317926ccc24104"
+      },
+      {
+        "file": "core.log",
+        "sha256": "6333b0800a571f465f512e0b8b035f2f7c34989208747b3151862f052e8a57bb"
+      },
+      {
+        "file": "model.log",
+        "sha256": "67134619c937443f16c2a39f68253fc24ed5f57ef3c3f05adf216d2e67569fcd"
+      },
+      {
+        "file": "platform.log",
+        "sha256": "5298a8529f2a33d13a348f64ab2ce636de8d6fcc8c0cd226b0e765adba690f43"
+      },
+      {
+        "file": "store.log",
+        "sha256": "7d7ab5799c874b1987f0d42e310d70d691c31c26591d1fa0caa9ca057afcd566"
+      },
+      {
+        "file": "tests.log",
+        "sha256": "1b1797510418b55b5f4efa4e3b27c67ca5f723dee7bd922161865ef77b4d4c46"
+      },
+      {
+        "file": "vpskit.log",
+        "sha256": "b3d8dea37f84bd3a6bffd9ed3565bdff780529fa02d2001c0d34ab8cf90512b1"
+      },
+      {
+        "file": "web.log",
+        "sha256": "f4be65d33ffd68e7afa984d0cec6a532e63b941f9bdea97366d83f026d18103f"
+      }
+    ]
+  },
+  "checks": [
+    "go vet ./... passed",
+    "git diff --check passed",
+    "offline bootstrap 5 test methods passed"
+  ],
+  "reference_commits": {
+    "AgroSB": "773397016db5b8469df4668895160c6b11f583c0",
+    "dun": "b59a86cc4d8b4173872b33688f120541df5bdd25"
+  },
+  "boundaries": [
+    "not a root VPS installation",
+    "no production Cloudflare/ACME/DNS/firewall changes",
+    "OpenRC scheduling and arm64 execution not tested"
+  ]
+}

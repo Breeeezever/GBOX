@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strconv"
 	"strings"
@@ -49,6 +50,10 @@ func usage() {
   vpskit install --config node.json [--token-file FILE] [--core-file FILE]
   vpskit configure                   交互修改配置 / 首次配置
   vpskit apply [--config FILE]        校验、应用，失败恢复
+  vpskit node KIND --enabled=false   停用单节点，保留凭据
+  vpskit node KIND --port PORT [--name NAME --fingerprint chrome] [--dry-run]
+  vpskit node hy2 --hop 20000-20100 [--hop-seconds 30] [--dry-run]
+  vpskit node KIND ... --config FILE --out NEWFILE  离线生成候选
   vpskit status|doctor|logs|export
   vpskit renew                       检查签证与续期
   vpskit backup FILE [--password-file FILE] [--include-token]
@@ -243,7 +248,17 @@ func run(ctx context.Context, args []string) (err error) {
 	}
 	cmd := args[0]
 	args = args[1:]
+	var nodeChange *nodeOptions
 	switch cmd {
+	case "node":
+		var e error
+		nodeChange, e = parseNode(args)
+		if e != nil {
+			return e
+		}
+		if nodeChange.source != "" || nodeChange.dryRun {
+			return offlineNode(nodeChange)
+		}
 	case "help", "--help", "-h":
 		usage()
 		return nil
@@ -348,6 +363,23 @@ func run(ctx context.Context, args []string) (err error) {
 		return e
 	}
 	switch cmd {
+	case "node":
+		base, er := nodeBase()
+		if er != nil {
+			return er
+		}
+		candidate, er := nodeChange.candidate(base)
+		if er != nil {
+			return er
+		}
+		if er = previewNode(os.Stdout, base, candidate, nodeChange.kind); er != nil {
+			return er
+		}
+		if reflect.DeepEqual(base, candidate) && nodeChange.token == "" && nodeChange.chain == "" && nodeChange.key == "" {
+			fmt.Println("配置未改变，无需重启。")
+			return nil
+		}
+		return activate(ctx, m, engine, candidate, false, nodeChange.token, "", nodeChange.chain, nodeChange.key, nil)
 	case "install", "apply":
 		f := fs(cmd)
 		source := f.String("config", paths.State(), "")
@@ -1056,9 +1088,9 @@ func menu(ctx context.Context) (err error) {
 		}
 	}()
 	for {
-		fmt.Println("VPSKit：1 安装/修改  2 状态  3 导出  4 诊断  5 日志  6 续期  7 BBR\n8 加密备份  9 新机恢复  10 核心升级  11 轮换凭据  12 卸载  13 中断恢复  0 退出")
+		fmt.Println("VPSKit：1 安装/修改  2 状态  3 导出  4 诊断  5 日志  6 续期  7 BBR\n8 加密备份  9 新机恢复  10 核心升级  11 轮换凭据  12 卸载  13 中断恢复  14 单节点修改  0 退出")
 		v := ask("选择", "0")
-		cmd := map[string]string{"1": "configure", "2": "status", "3": "export", "4": "doctor", "5": "logs", "6": "renew", "7": "bbr", "8": "backup", "9": "restore", "10": "upgrade", "11": "rotate", "12": "uninstall", "13": "recover"}[v]
+		cmd := map[string]string{"1": "configure", "2": "status", "3": "export", "4": "doctor", "5": "logs", "6": "renew", "7": "bbr", "8": "backup", "9": "restore", "10": "upgrade", "11": "rotate", "12": "uninstall", "13": "recover", "14": "node"}[v]
 		if v == "0" {
 			return nil
 		}
@@ -1067,6 +1099,33 @@ func menu(ctx context.Context) (err error) {
 		}
 		args := []string{cmd}
 		switch cmd {
+		case "node":
+			kind := ask("协议 reality/anytls/ws/hy2", "reality")
+			action := ask("1 启用  2 停用  3 端口  4 名称  5 指纹  6 HY2 跳跃", "1")
+			args = append(args, kind)
+			switch action {
+			case "1":
+				args = append(args, "--enabled=true")
+			case "2":
+				args = append(args, "--enabled=false")
+			case "3":
+				args = append(args, "--port", ask("监听端口", ""))
+			case "4":
+				args = append(args, "--name", ask("节点名称", ""))
+			case "5":
+				args = append(args, "--fingerprint", ask("指纹（留空继承全局设置）", ""))
+			case "6":
+				args = append(args, "--hop", ask("UDP 范围 START-END（留空关闭跳跃）", ""))
+			default:
+				continue
+			}
+			if e := run(ctx, append(append([]string{}, args...), "--dry-run")); e != nil {
+				fmt.Fprintln(os.Stderr, e)
+				continue
+			}
+			if !yes("应用以上修改并重启相关服务", false) {
+				continue
+			}
 		case "bbr":
 			args = append(args, ask("BBR on/off/status", "status"))
 		case "backup":

@@ -108,7 +108,10 @@ func TestRenderDefaults(t *testing.T) {
 		}
 	}
 	rules := conf.Route["rules"].([]any)
-	rule := rules[0].(map[string]any)
+	if rules[0].(map[string]any)["action"] != "resolve" || conf.Route["default_domain_resolver"] != "system" {
+		t.Fatal("resolve destinations before evaluating private addresses")
+	}
+	rule := rules[1].(map[string]any)
 	if rule["action"] != "reject" || rule["ip_is_private"] != true || conf.Route["final"] != "direct" {
 		t.Fatal("private destination rejection is required")
 	}

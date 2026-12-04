@@ -184,8 +184,9 @@ validate_paths() {
                  part[2] == "vpskit-linux-arm64" || part[2] == "SHA256SUMS")) { required++; next }
             if (n == 2 && !directory &&
                 (part[2] == "README.md" || part[2] == "LICENSE" ||
-                 part[2] == "THIRD-PARTY-NOTICES.md")) next
-            if (n >= 2 && (part[2] == "docs" || part[2] == "third-party") &&
+                 part[2] == "THIRD-PARTY-NOTICES.md" || part[2] == "CHANGELOG.md" ||
+                 part[2] == "TEST-REPORT.md")) next
+            if (n >= 2 && (part[2] == "docs" || part[2] == "evidence" || part[2] == "third-party") &&
                 (n > 2 || directory)) next
             bad=1
         }

@@ -62,9 +62,16 @@ func Render(s *model.State, p model.Paths) ([]byte, error) {
 	}
 	result := map[string]any{
 		"log":       map[string]any{"level": "warn", "timestamp": true},
+		"dns":       map[string]any{"servers": []any{map[string]any{"type": "local", "tag": "system"}}},
 		"inbounds":  inbounds,
 		"outbounds": []any{map[string]any{"type": "direct", "tag": "direct"}},
-		"route":     map[string]any{"rules": []any{map[string]any{"ip_is_private": true, "action": "reject"}}, "final": "direct"},
+		// Resolve before matching destination addresses. Resolving only inside
+		// direct outbound would let a domain pointing at a private IP bypass
+		// the reject rule. The route's resolved addresses are reused by direct.
+		"route": map[string]any{"default_domain_resolver": "system", "rules": []any{
+			map[string]any{"action": "resolve"},
+			map[string]any{"ip_is_private": true, "action": "reject"},
+		}, "final": "direct"},
 	}
 	data, err := json.MarshalIndent(result, "", "  ")
 	if err != nil {

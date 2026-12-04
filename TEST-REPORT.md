@@ -1,4 +1,26 @@
-# GBOX 0.2.2 验收报告
+# GBOX 0.2.3 验收报告
+
+2026-12-04，新增单节点操作与私网域名路由修复后的完整回归：
+
+| 检查 | 结果 |
+| --- | --- |
+| Windows amd64，CLI 与双核心启用 | 11 包通过；554 个 PASS 事件、5 个符号链接权限 SKIP、0 FAIL |
+| Ubuntu 24.04 WSL2 amd64，CLI 与双核心启用 | 11 包通过；560 个 PASS 事件、0 SKIP、0 FAIL |
+| 真实 sing-box 1.14.7 私网策略 | TCP IPv4、域名、IPv4 映射地址及 UDP IPv4/域名，允许访问对照与生产规则拒绝均通过 |
+| 真实协议回环 | sing-box 四协议与 Mihomo 三协议通过，HY2 错误 CA/域名拒绝通过 |
+| 单节点管理 | CLI 离线预览/候选、拒绝覆盖、启停保留凭据、端口/导出/跳跃联动、拒绝端口冲突与最后节点停用、拒绝丢失待应用编辑均通过 |
+| systemd 用户级 | 实际依赖切换和启动限速恢复通过；使用临时脚本进程 |
+| 静态检查与归档入口 | go vet、git diff --check 通过；5 个离线 bootstrap unittest 方法通过，含非法归档子案例 |
+
+PASS 事件包含子测试。Windows 的 5 个符号链接权限跳过项在 Linux 执行通过。原始日志摘要见 [evidence/review-023.json](evidence/review-023.json)。源码对照及本轮实际阅读范围见 [docs/REVIEW-023.md](docs/REVIEW-023.md)。Go race 检查由 CI/Release 在 Ubuntu 执行，结果以对应提交的 Actions 为准，本地交叉构建测试不包含 race。
+
+私网回归使用生产 route/outbound、本地固定 DNS 替身与 SOCKS 入口，避免外部 DNS 的可用性影响结果；不代表所有 DNS/IPv6 网络均完成验收。协议握手由独立四协议回环覆盖。
+
+仍未验收真实目标 VPS root 安装/重启、OpenRC 调度、arm64 执行、生产 Cloudflare/ACME、nft/BBR、CDN、公网与跨机恢复。现有部署需用新版 apply/configure 重新生成配置才能得到路由修复。
+
+---
+
+# GBOX 0.2.2 历史验收报告
 
 2026-12-04，本轮深入复核后的本地执行结果：
 

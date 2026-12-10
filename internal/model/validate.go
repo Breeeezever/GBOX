@@ -3,14 +3,17 @@ package model
 import (
 	"crypto/ecdh"
 	"crypto/subtle"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/pem"
 	"fmt"
 	"net/mail"
 	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -286,6 +289,14 @@ func validate(s *State) error {
 			return fmt.Errorf("certificate_mode must be cloudflare or files")
 		}
 	}
+	if s.HY2CA != "" {
+		if s.CertificateMode != "files" {
+			return fmt.Errorf("hy2_ca requires certificate_mode files; clear hy2_ca when switching to a public CA")
+		}
+		if _, err := ParseHY2CA(s.HY2CA); err != nil {
+			return err
+		}
+	}
 	// These names are owned by generated groups/inbounds or Mihomo's builtins.
 	// A native sing-box check alone cannot detect a Mihomo export collision.
 	names := map[string]bool{"proxy": true, "direct": true, "local": true,
@@ -421,4 +432,25 @@ func validate(s *State) error {
 	}
 	s.Schema = 2
 	return nil
+}
+
+// ParseHY2CA accepts one self-signed CA, never a key or an unbounded PEM bundle.
+// Clients still verify the server leaf's signature, name, validity and purpose.
+func ParseHY2CA(value string) (*x509.Certificate, error) {
+	bad := func() (*x509.Certificate, error) {
+		return nil, fmt.Errorf("hy2_ca must contain one current self-signed CA certificate")
+	}
+	if len(value) > 64*1024 || !strings.HasPrefix(strings.TrimSpace(value), "-----BEGIN CERTIFICATE-----") {
+		return bad()
+	}
+	block, rest := pem.Decode([]byte(value))
+	if block == nil || block.Type != "CERTIFICATE" || len(block.Headers) != 0 || strings.TrimSpace(string(rest)) != "" {
+		return bad()
+	}
+	ca, err := x509.ParseCertificate(block.Bytes)
+	now := time.Now()
+	if err != nil || !ca.IsCA || !ca.BasicConstraintsValid || now.Before(ca.NotBefore) || !now.Before(ca.NotAfter) || ca.CheckSignatureFrom(ca) != nil {
+		return bad()
+	}
+	return ca, nil
 }

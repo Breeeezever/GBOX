@@ -14,6 +14,7 @@
 - REALITY 可使用自己的 TLS 站点或外部 TLS 目标；reality、anytls 节点可分别覆盖目标与客户端指纹。
 - WS 可选 Cloudflare CDN；HY2 可选 UDP 跳跃、salamander 混淆。IPv6 默认关闭。
 - 开发分支支持 NAT 独立公网端口：本机监听、客户端导出及两侧冲突检查分别处理，配置与限制见 [docs/NAT.md](docs/NAT.md)。
+- 三协议 NAT 的域名 DNS01、私有 CA 及证书模式切换见 [docs/THREE-PROTOCOL.md](docs/THREE-PROTOCOL.md)；HY2 证书域名可以与客户端连接 IP 分开。
 - 生成 sing-box 完整客户端配置、独立 outbounds、Mihomo YAML 和可分享 URI。AnyTLS + REALITY 仅提供 sing-box JSON，不向 Mihomo 或 URI 输出不兼容条目。
 - 交互配置、应用与恢复事务、显式核心升级、凭据轮换、加密备份与新机恢复、续期调度和 BBR 控制。
 
@@ -59,7 +60,7 @@ sh ./install.sh install --config node.json --token-file /root/cloudflare-token
 
 证书模式有两种：
 
-- cloudflare：DNS01 签发，需有效 ACME 邮箱，以及能读取相关 Zone、编辑 DNS 的最小权限 Cloudflare API Token。Token 从权限 600 或更严格的文件读取；安装成功后保存在 /etc/vpskit/cloudflare-token。会访问 ACME、Cloudflare 和 DNS；无需 HTTP01 端口 80。
+- cloudflare：DNS01 签发，需有效 ACME 邮箱，以及限定目标 Zone、具备 Zone Read / DNS Edit 的 API Token。首次 `configure` 支持隐藏输入或私密文件导入，通过只读检查后保存并自动复用；也可先执行 `vpskit cf login --config node.json`。保留 `--token-file` 自动化入口，支持 `cf status/logout` 和菜单 15；详见 [Cloudflare 授权与证书自动化](docs/CLOUDFLARE.md)。登录检查不修改 DNS，写权限在实际签发时验证；无需 HTTP01 端口 80。
 - files：使用已有完整证书链与匹配私钥，证书须覆盖所有实际使用域名。通过 --chain-file 和 --key-file 传入。此模式不会自动向 CA 续期，需要自行更换并重新 apply。
 
 systemd 使用续期 timer；OpenRC 使用 daily periodic / crond。renew 在需要时更新证书；不能把创建调度文件视为已经验证重启和续期成功。CLI 目前没有 ACME staging 开关。

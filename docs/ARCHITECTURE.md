@@ -80,6 +80,8 @@ hop-apply --boot 在 gate 后读取已提交配置，不进入 generic Recover�
 
 证书域名按启用节点合并：self REALITY 与 HY2 使用 Domain，WS 使用 Host，去重。external REALITY-only 无本地证书或站点需求。files 模式验证已有证书；Cloudflare 模式使用显式 Token 或受限 Etc/cloudflare-token 文件。仅当证书覆盖 SAN、key 匹配且余期大于 30 天才复用，renew 不能只看日期。
 
+Cloudflare 首次授权由 `configure` 或 `cf login` 编排，采用隐藏终端输入或有界私密文件。GET 检查最接近的可访问 Zone 和挑战 TXT 读取后才保存；失败保留旧凭据。`cf status/logout` 共用管理锁，遇到未恢复事务先停止，避免与续期、配置回滚冲突；登录不启动服务，退出仅移除本机 Token。写权限由真正 DNS01 创建 TXT 时确认。详见 [Cloudflare 授权流程](CLOUDFLARE.md)。
+
 DNS-01 保留 account，只清理本次创建的 TXT。签发/替换失败保留旧有效证书对；web 热载入与核心证书刷新是不同路径，均须验收。systemd 定时器或 OpenRC periodic 执行 Self renew，web 内不另启 ACME 循环。本机 Cloudflare/ACME 只有 mock 证据，没有真实 Token、生产 DNS 变更、真实签发或续期证明。
 
 备份来自 applied 快照，拒绝手改未提交状态混入。scrypt 派生密钥、AES-GCM 认证加密；读取有界且先认证再恢复。RestoreAssets 仅接受新安装目的地，拒绝越界/重复/超限/符号链接资产。主事务安装并变更 server 地址，保留 UUID、密码、REALITY 密钥及站点；默认不含 Token，需要时由恢复入口显式提供。DNS 和云安全组不自动迁移。

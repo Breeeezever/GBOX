@@ -56,6 +56,7 @@ type State struct {
 	IPv6            bool             `json:"ipv6"`
 	FallbackPort    int              `json:"fallback_port"`
 	WSInnerPort     int              `json:"ws_inner_port"`
+	HY2CA           string           `json:"hy2_ca,omitempty"`
 	CertificateMode string           `json:"certificate_mode"`
 	Email           string           `json:"email"`
 	Nodes           map[string]*Node `json:"nodes"`

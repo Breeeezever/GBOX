@@ -2,7 +2,10 @@
 package client
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"net"
 	"net/url"
@@ -36,7 +39,10 @@ func Render(s *model.State) (map[string][]byte, error) {
 		outbounds = append(outbounds, singBoxOutbound(s, kind, n))
 		if kind != "anytls" {
 			proxies = append(proxies, mihomoProxy(s, kind, n))
-			links = append(links, shareLink(s, kind, n))
+			// A URI cannot portably carry this private CA and verified name policy.
+			if kind != "hy2" || s.HY2CA == "" {
+				links = append(links, shareLink(s, kind, n))
+			}
 		}
 	}
 
@@ -95,6 +101,9 @@ func Render(s *model.State) (map[string][]byte, error) {
 	if len(links) > 0 {
 		artifacts["links.txt"] = append(artifacts["links.txt"], '\n')
 	}
+	if s.HY2CA != "" && s.Nodes["hy2"].Enabled {
+		artifacts["client-notes.txt"] = []byte("HY2 uses a private CA pinned in sing-box JSON and Mihomo YAML. Import the full file; HY2 URI is omitted because it cannot portably carry CA trust and hostname verification. Keep insecure/skip-cert-verify disabled. AnyTLS + REALITY requires sing-box JSON.\n")
+	}
 	return artifacts, nil
 }
 
@@ -125,6 +134,9 @@ func singBoxOutbound(s *model.State, kind string, n *model.Node) object {
 		a["transport"] = object{"type": "ws", "path": n.Path, "headers": object{"Host": host}}
 	case "hy2":
 		a["tls"] = object{"enabled": true, "server_name": s.Domain, "alpn": []string{"h3"}}
+		if s.HY2CA != "" {
+			a["tls"].(object)["certificate"] = strings.Split(strings.TrimSpace(s.HY2CA), "\n")
+		}
 		if n.Hop != "" {
 			start, end, _ := model.HopRange(n.Hop) // Render validated the range.
 			delete(a, "server_port")
@@ -158,6 +170,11 @@ func mihomoProxy(s *model.State, kind string, n *model.Node) object {
 		}
 	case "hy2":
 		a["type"], a["password"], a["sni"] = "hysteria2", n.Password, s.Domain
+		if s.HY2CA != "" {
+			block, _ := pem.Decode([]byte(s.HY2CA)) // Render validated it.
+			hash := sha256.Sum256(block.Bytes)
+			a["fingerprint"] = hex.EncodeToString(hash[:])
+		}
 		if n.Hop != "" {
 			a["ports"], a["hop-interval"] = n.Hop, strconv.Itoa(n.HopSeconds)
 		}

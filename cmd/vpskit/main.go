@@ -49,6 +49,8 @@ func usage() {
   vpskit render --config node.json --out ./review
   vpskit install --config node.json [--token-file FILE] [--core-file FILE]
   vpskit configure                   交互修改配置 / 首次配置
+  vpskit cf login [--config FILE | --domain DOMAIN] [--token-file FILE]
+  vpskit cf status [--config FILE | --domain DOMAIN] | cf logout
   vpskit apply [--config FILE]        校验、应用，失败恢复
   vpskit node KIND --enabled=false   停用单节点，保留凭据
   vpskit node KIND --port PORT [--external-port PUBLIC_PORT] [--name NAME --fingerprint chrome] [--dry-run]
@@ -298,6 +300,9 @@ func run(ctx context.Context, args []string) (err error) {
 	if e := requireRoot(); e != nil {
 		return e
 	}
+	if cmd == "cf" {
+		return cloudflareCommand(ctx, args)
+	}
 	// Init guards run while Apply may hold the manager lock. This query
 	// reads only the atomic running snapshot, after the recovery dependency.
 	if cmd == "service-needed" {
@@ -411,8 +416,8 @@ func run(ctx context.Context, args []string) (err error) {
 		}
 		var token, chain, key string
 		if model.NeedsCert(s) && s.CertificateMode == "cloudflare" {
-			if _, er := os.Stat(filepath.Join(paths.Etc, "cloudflare-token")); errors.Is(er, os.ErrNotExist) {
-				token = ask("Cloudflare Token 文件路径（600权限）", "")
+			if er := loginCloudflare(ctx, paths, model.CertDomains(s), "", false, cert.Options{}, promptCloudflareToken, os.Stdout); er != nil {
+				return er
 			}
 		}
 		if model.NeedsCert(s) && s.CertificateMode == "files" {
@@ -693,8 +698,14 @@ func activate(ctx context.Context, m *platform.Manager, engine *app.Engine, s *m
 	var chain, key []byte
 	var e error
 	if tokenFile != "" {
-		token, e = secretFile(tokenFile)
+		if !model.NeedsCert(s) || s.CertificateMode != "cloudflare" {
+			return errors.New("--token-file 仅用于需要证书的 cloudflare 模式")
+		}
+		token, e = cert.CloudflareTokenFile(tokenFile)
 		if e != nil {
+			return e
+		}
+		if _, e = cert.CheckCloudflare(ctx, model.CertDomains(s), cert.Options{Token: token}); e != nil {
 			return e
 		}
 	}
@@ -1100,9 +1111,9 @@ func menu(ctx context.Context) (err error) {
 		}
 	}()
 	for {
-		fmt.Println("VPSKit：1 安装/修改  2 状态  3 导出  4 诊断  5 日志  6 续期  7 BBR\n8 加密备份  9 新机恢复  10 核心升级  11 轮换凭据  12 卸载  13 中断恢复  14 单节点修改  0 退出")
+		fmt.Println("VPSKit：1 安装/修改  2 状态  3 导出  4 诊断  5 日志  6 续期  7 BBR\n8 加密备份  9 新机恢复  10 核心升级  11 轮换凭据  12 卸载  13 中断恢复  14 单节点修改  15 CF 授权  0 退出")
 		v := ask("选择", "0")
-		cmd := map[string]string{"1": "configure", "2": "status", "3": "export", "4": "doctor", "5": "logs", "6": "renew", "7": "bbr", "8": "backup", "9": "restore", "10": "upgrade", "11": "rotate", "12": "uninstall", "13": "recover", "14": "node"}[v]
+		cmd := map[string]string{"1": "configure", "2": "status", "3": "export", "4": "doctor", "5": "logs", "6": "renew", "7": "bbr", "8": "backup", "9": "restore", "10": "upgrade", "11": "rotate", "12": "uninstall", "13": "recover", "14": "node", "15": "cf"}[v]
 		if v == "0" {
 			return nil
 		}
@@ -1111,6 +1122,14 @@ func menu(ctx context.Context) (err error) {
 		}
 		args := []string{cmd}
 		switch cmd {
+		case "cf":
+			action := ask("Cloudflare login/status/logout", "login")
+			args = append(args, action)
+			if action != "logout" {
+				if domain := ask("证书域名（留空使用已保存配置）", ""); domain != "" {
+					args = append(args, "--domain", domain)
+				}
+			}
 		case "node":
 			kind := ask("协议 reality/anytls/ws/hy2", "reality")
 			action := ask("1 启用  2 停用  3 端口  4 名称  5 指纹  6 HY2 跳跃  7 公网映射端口", "1")

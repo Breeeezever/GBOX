@@ -34,16 +34,13 @@ type cfEnvelope struct {
 func readToken(p model.Paths, option string) (string, error) {
 	token := strings.TrimSpace(option)
 	if token == "" {
-		path := filepath.Join(p.Etc, "cloudflare-token")
-		data, err := readRegular(path, 512)
-		if err != nil {
-			return "", fmt.Errorf("read Cloudflare token file: %w", err)
-		}
-		if err := requirePrivate(path); err != nil {
-			return "", err
-		}
-		token = strings.TrimSpace(string(data))
+		return CloudflareTokenFile(filepath.Join(p.Etc, "cloudflare-token"))
 	}
+	return validateToken(token)
+}
+
+func validateToken(token string) (string, error) {
+	token = strings.TrimSpace(token)
 	if len(token) < 20 || len(token) > 256 {
 		return "", errors.New("invalid Cloudflare token format")
 	}

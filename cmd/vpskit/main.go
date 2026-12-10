@@ -56,6 +56,7 @@ func usage() {
   vpskit node KIND --port PORT [--external-port PUBLIC_PORT] [--name NAME --fingerprint chrome] [--dry-run]
   vpskit node hy2 --hop 20000-20100 [--hop-seconds 30] [--dry-run]
   vpskit node KIND ... --config FILE --out NEWFILE  离线生成候选
+  vpskit subscription show|enable|rotate|disable [--domain DOMAIN --port PORT --external-port PORT]
   vpskit status|doctor|logs|export
   vpskit renew                       检查签证与续期
   vpskit backup FILE [--password-file FILE] [--include-token]
@@ -213,6 +214,7 @@ func saveExports(s *model.State, dest string) error {
 		}
 	}
 	fmt.Println("客户端文件：", dest)
+	printSubscriptions(s)
 	return nil
 }
 func readSource(path string, limit int64) ([]byte, error) {
@@ -252,6 +254,8 @@ func run(ctx context.Context, args []string) (err error) {
 	args = args[1:]
 	var nodeChange *nodeOptions
 	switch cmd {
+	case "subscription":
+		return subscriptionCommand(ctx, args)
 	case "node":
 		var e error
 		nodeChange, e = parseNode(args)
@@ -764,6 +768,9 @@ func activate(ctx context.Context, m *platform.Manager, engine *app.Engine, s *m
 		return e
 	}
 	fmt.Println("已应用配置，客户端文件：", paths.Exports())
+	if !options.PreserveEditable {
+		printSubscriptions(s)
+	}
 	for _, p := range model.Ports(s, false) {
 		fmt.Printf("本机需放行 %s %d (%s)\n", p.Protocol, p.Number, p.Purpose)
 	}
@@ -1096,6 +1103,13 @@ func wizard(old *model.State) (result *model.State, err error) {
 			}
 		}
 	}
+	if yes("启用 HTTPS 在线订阅", s.Subscription != nil || old.Subscription == nil) {
+		if err := subscriptionWizard(s); err != nil {
+			return nil, err
+		}
+	} else {
+		s.Subscription = nil
+	}
 	s.CertificateMode = ask("证书模式 cloudflare/files", s.CertificateMode)
 	s.Email = ask("ACME 邮箱", s.Email)
 	return s, model.Validate(s)
@@ -1111,9 +1125,9 @@ func menu(ctx context.Context) (err error) {
 		}
 	}()
 	for {
-		fmt.Println("VPSKit：1 安装/修改  2 状态  3 导出  4 诊断  5 日志  6 续期  7 BBR\n8 加密备份  9 新机恢复  10 核心升级  11 轮换凭据  12 卸载  13 中断恢复  14 单节点修改  15 CF 授权  0 退出")
+		fmt.Println("VPSKit：1 安装/修改  2 状态  3 导出  4 诊断  5 日志  6 续期  7 BBR\n8 加密备份  9 新机恢复  10 核心升级  11 轮换凭据  12 卸载  13 中断恢复  14 单节点修改  15 CF 授权  16 在线订阅  0 退出")
 		v := ask("选择", "0")
-		cmd := map[string]string{"1": "configure", "2": "status", "3": "export", "4": "doctor", "5": "logs", "6": "renew", "7": "bbr", "8": "backup", "9": "restore", "10": "upgrade", "11": "rotate", "12": "uninstall", "13": "recover", "14": "node", "15": "cf"}[v]
+		cmd := map[string]string{"1": "configure", "2": "status", "3": "export", "4": "doctor", "5": "logs", "6": "renew", "7": "bbr", "8": "backup", "9": "restore", "10": "upgrade", "11": "rotate", "12": "uninstall", "13": "recover", "14": "node", "15": "cf", "16": "subscription"}[v]
 		if v == "0" {
 			return nil
 		}
@@ -1122,6 +1136,16 @@ func menu(ctx context.Context) (err error) {
 		}
 		args := []string{cmd}
 		switch cmd {
+		case "subscription":
+			action := ask("订阅 show/enable/rotate/disable", "show")
+			args = append(args, action)
+			if action == "enable" {
+				if domain := ask("订阅域名（留空共用现有域名）", ""); domain != "" {
+					args = append(args, "--domain", domain)
+				}
+				args = append(args, "--port", ask("订阅本机端口（0 共用 REALITY/WS）", "0"))
+				args = append(args, "--external-port", ask("公网映射端口（0 跟随）", "0"))
+			}
 		case "cf":
 			action := ask("Cloudflare login/status/logout", "login")
 			args = append(args, action)

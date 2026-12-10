@@ -14,7 +14,7 @@
 
 校验覆盖有界 JSON、地址和域名/SNI、端口及内部监听冲突、凭据、X25519 公私钥对应、重复或保留节点名、WS Host/路径、CDN 域名限制和跳跃范围。平台另检查端口占用及 external 目标解析到本机监听的循环风险。
 
-状态、服务端配置、客户端导出、TLS 私钥、Cloudflare Token、ACME account 与备份口令均按秘密处理。客户端导出含访问密码/UUID，不能含 REALITY 私钥。默认站点只读取 Data/site 的公开资产，不提供公开订阅；备份默认排除 Token。
+状态、服务端配置、客户端导出、TLS 私钥、Cloudflare Token、ACME account 与备份口令均按秘密处理。客户端导出含访问密码/UUID，不能含 REALITY 私钥。默认站点只读取 Data/site 的公开资产。2026-12-10 开发分支增加独立令牌鉴权的 HTTPS 订阅路由，读取 applied-state 并按固定格式生成客户端数据；不公开私有文件目录。订阅端口、SAN、健康检查与回滚复用现有生命周期，设计与命令见 [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)。备份默认排除 Cloudflare Token；订阅令牌随加密状态备份保存。
 
 ## 包与依赖方向
 

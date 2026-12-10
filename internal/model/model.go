@@ -46,6 +46,7 @@ type Node struct {
 	Target       *Target `json:"target,omitempty"`
 }
 type State struct {
+	Subscription    *Subscription    `json:"subscription,omitempty"`
 	Schema          int              `json:"schema"`
 	CoreVersion     string           `json:"core_version"`
 	Server          string           `json:"server"`
@@ -88,6 +89,10 @@ func Clone(s *State) *State {
 		return nil
 	}
 	out := *s
+	if s.Subscription != nil {
+		sub := *s.Subscription
+		out.Subscription = &sub
+	}
 	if s.Nodes != nil {
 		out.Nodes = make(map[string]*Node, len(s.Nodes))
 		for k, n := range s.Nodes {
@@ -158,6 +163,10 @@ func CertDomains(s *State) []string {
 		return nil
 	}
 	names := make(map[string]bool)
+	if s.Subscription != nil {
+		domain, _ := SubscriptionEndpoint(s)
+		names[domain] = true
+	}
 	if hasSelf(s) {
 		names[s.Domain] = true
 	}
@@ -177,6 +186,9 @@ func CertDomains(s *State) []string {
 	return out
 }
 func NeedsCert(s *State) bool {
+	if s != nil && s.Subscription != nil {
+		return true
+	}
 	// Do not let a missing, invalid domain suppress certificate validation.
 	if hasSelf(s) {
 		return true
@@ -192,6 +204,9 @@ func NeedsCert(s *State) bool {
 	return false
 }
 func NeedsWeb(s *State) bool {
+	if s != nil && s.Subscription != nil {
+		return true
+	}
 	if hasSelf(s) {
 		return true
 	}
@@ -236,6 +251,9 @@ func Ports(s *State, internal bool) []Port {
 			}
 		}
 	}
+	if s.Subscription != nil && s.Subscription.Port > 0 {
+		out = append(out, Port{"tcp", s.Subscription.Port, "subscription"})
+	}
 	if internal {
 		if hasSelf(s) {
 			out = append(out, Port{"tcp", s.FallbackPort, "fallback"})
@@ -252,6 +270,9 @@ func Ports(s *State, internal bool) []Port {
 func PublicPorts(s *State) []Port {
 	out := Ports(s, false)
 	for i, p := range out {
+		if p.Purpose == "subscription" && s.Subscription.ExternalPort != 0 {
+			out[i].Number = s.Subscription.ExternalPort
+		}
 		if n := s.Nodes[p.Purpose]; n != nil {
 			out[i].Number = ClientPort(n)
 		}

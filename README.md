@@ -2,7 +2,7 @@
 
 面向个人 Linux VPS 的 sing-box 配置与部署管理器，MIT 独立实现。管理器和 sing-box 核心是两个独立程序；默认核心版本为 1.14.7。当前管理器版本为 0.2.4。项目以 GBOX 名义维护；现有 Go module、命令 vpskit、服务名和 /etc/vpskit 等路径保留，以避免更名影响配置与恢复。
 
-**验证边界：目前没有完成真实 Linux VPS 安装、真实公网 ACME 签发/续期、真实 Cloudflare DNS 修改或外部客户端连通性验收。交叉编译、离线配置检查和本地模拟测试不能证明这些能力在生产环境可用。** 实际验收应参考 docs/ACCEPTANCE.md；请先在可重建的测试 VPS 验证。
+验证范围与对应版本见 [TEST-REPORT.md](TEST-REPORT.md)。开发分支已在 Alpine/OpenRC LXC NAT 实机部署三协议，完成公网连接、整机重启与真实 DNS01 续签；这些结果不等于所有 Linux、CDN、迁移或长期运行组合均已验证。在线订阅另行记录本轮构建与实机验收。
 
 0.2.3 新增单节点启停与参数修改、只读预览和离线候选；修复域名解析到私网时绕过拦截的问题。两个参考项目的设计定位、源码位置、借鉴与取舍见 [docs/REVIEW-023.md](docs/REVIEW-023.md)，变更见 [CHANGELOG.md](CHANGELOG.md)，验证结果见 [TEST-REPORT.md](TEST-REPORT.md)。
 
@@ -18,7 +18,7 @@
 - 生成 sing-box 完整客户端配置、独立 outbounds、Mihomo YAML 和可分享 URI。AnyTLS + REALITY 仅提供 sing-box JSON，不向 Mihomo 或 URI 输出不兼容条目。
 - 交互配置、应用与恢复事务、显式核心升级、凭据轮换、加密备份与新机恢复、续期调度和 BBR 控制。
 
-没有公开订阅接口。客户端导出包含凭据，默认只保存在本机私有目录；不要放到网站目录或公开代码仓库。默认站点目录是 /var/lib/vpskit/site。
+开发分支支持带独立随机令牌的 HTTPS 在线订阅：configure 安装后直接显示 sing-box、Mihomo、Base64 和 URI 地址，菜单 16 提供查看、启用、轮换和禁用。复用 Go HTTPS 服务，按已提交配置实时生成，支持独立 NAT 订阅端口。见 [订阅配置与架构](docs/SUBSCRIPTIONS.md)。本机导出仍保存在私有目录，静态站目录 /var/lib/vpskit/site 不承载凭据。该功能尚未进入稳定 v0.2.4 发行包。
 
 仅启用 AnyTLS + REALITY 时，Mihomo 导出会明确使用 REJECT，避免静默直连；请导入 sing-box JSON。VLESS 采用官方 sing-box 的 REALITY + Vision，不包含 Xray 的 VLESS Encryption 字段。
 

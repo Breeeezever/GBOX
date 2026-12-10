@@ -414,6 +414,9 @@ func validate(s *State) error {
 			}
 		}
 	}
+	if err := validateSubscription(s); err != nil {
+		return err
+	}
 	used := make(map[string]string)
 	for _, p := range Ports(s, true) {
 		key := p.Protocol + "/" + strconv.Itoa(p.Number)

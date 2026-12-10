@@ -464,7 +464,7 @@ func (m *Manager) healthyOnce(ctx context.Context, s *model.State) error {
 			continue
 		}
 		expected := "vpskit-core"
-		if p.Purpose == "ws" || p.Purpose == "fallback" {
+		if p.Purpose == "ws" || p.Purpose == "fallback" || p.Purpose == "subscription" {
 			expected = "vpskit-web"
 		}
 		found := false

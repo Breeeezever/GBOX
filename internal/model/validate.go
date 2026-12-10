@@ -202,11 +202,11 @@ func validateTarget(t *Target, s *State) error {
 		}
 		// Catch literal/name-equal loops offline. DNS aliases and local network
 		// addresses also require the platform preflight/probe loop guard.
-		for _, p := range Ports(s, true) {
+		for _, p := range PublicPorts(s) {
 			if p.Protocol != "tcp" || p.Number != t.Port {
 				continue
 			}
-			if t.Server == s.Server || t.Server == s.Domain || p.Purpose == "fallback" && t.Server == "127.0.0.1" {
+			if t.Server == s.Server || t.Server == s.Domain {
 				return fmt.Errorf("external target loops into a local TCP listener")
 			}
 			if w := s.Nodes["ws"]; w != nil && w.Enabled && !w.CDN && t.Server == w.Host {
@@ -308,6 +308,9 @@ func validate(s *State) error {
 		if !validPort(n.Port) {
 			return fmt.Errorf("nodes.%s.port must be 1..65535", k)
 		}
+		if n.ExternalPort != 0 && !validPort(n.ExternalPort) {
+			return fmt.Errorf("nodes.%s.external_port must be 0 or 1..65535", k)
+		}
 		if n.Fingerprint != "" && !fingerprint(n.Fingerprint) {
 			return fmt.Errorf("nodes.%s: unsupported fingerprint", k)
 		}
@@ -344,6 +347,9 @@ func validate(s *State) error {
 			return fmt.Errorf("nodes.ws.path must be / followed by 1..100 ASCII letters, digits, underscores, hyphens or non-repeated slashes")
 		}
 		if w.CDN {
+			if ClientPort(w) != w.Port {
+				return fmt.Errorf("nodes.ws: CDN requires matching listen and external ports; custom CDN origin port rules are not managed")
+			}
 			switch w.Port {
 			case 443, 2053, 2083, 2087, 2096, 8443:
 			default:
@@ -358,6 +364,9 @@ func validate(s *State) error {
 	if h.Enabled {
 		if _, _, err := HopRange(h.Hop); err != nil {
 			return fmt.Errorf("nodes.hy2: %w", err)
+		}
+		if h.Hop != "" && ClientPort(h) != h.Port {
+			return fmt.Errorf("nodes.hy2: external_port remapping cannot be combined with hopping; disable hopping or forward the range unchanged")
 		}
 		if h.HopSeconds < 5 || h.HopSeconds > 600 {
 			return fmt.Errorf("nodes.hy2.hop_seconds must be 5..600")
@@ -401,6 +410,14 @@ func validate(s *State) error {
 			return fmt.Errorf("%s port %d conflict: %s and %s", p.Protocol, p.Number, other, p.Purpose)
 		}
 		used[key] = p.Purpose
+	}
+	public := make(map[string]string)
+	for _, p := range PublicPorts(s) {
+		key := p.Protocol + "/" + strconv.Itoa(p.Number)
+		if other, ok := public[key]; ok {
+			return fmt.Errorf("public %s port %d conflict: %s and %s", p.Protocol, p.Number, other, p.Purpose)
+		}
+		public[key] = p.Purpose
 	}
 	s.Schema = 2
 	return nil

@@ -34,6 +34,7 @@ func TestWizardEnterPreservesCustomConfiguration(t *testing.T) {
 	s.Nodes["reality"].Target = &model.Target{Mode: "external", Server: "target.example.net", SNI: "target.example.net", Port: 8443}
 	s.Nodes["ws"].Host = s.Domain
 	s.FallbackPort, s.WSInnerPort = 24444, 10081
+	s.Nodes["reality"].ExternalPort = 20221
 	s.Nodes["hy2"].Hop = "30000-30100"
 	s.Nodes["hy2"].Obfs = "salamander"
 	before := model.Clone(s)
@@ -44,7 +45,7 @@ func TestWizardEnterPreservesCustomConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Nodes["reality"].Target.Port != 8443 || got.Nodes["hy2"].Hop != "30000-30100" {
+	if got.Nodes["reality"].ExternalPort != 20221 || got.Nodes["reality"].Target.Port != 8443 || got.Nodes["hy2"].Hop != "30000-30100" {
 		t.Fatal("Enter reset existing target port or hopping range")
 	}
 	if got.FallbackPort != 24444 || got.WSInnerPort != 10081 || got.Nodes["hy2"].ObfsPassword != before.Nodes["hy2"].ObfsPassword {

@@ -18,7 +18,7 @@ type nodeOptions struct {
 	kind, source, out, token, chain, key string
 	dryRun                               bool
 	enabled                              bool
-	port, hopSeconds                     int
+	port, externalPort, hopSeconds       int
 	name, fingerprint, hop               string
 	set                                  map[string]bool
 }
@@ -32,7 +32,8 @@ func parseNode(args []string) (*nodeOptions, error) {
 	f.StringVar(&o.out, "out", "", "new offline candidate file")
 	f.BoolVar(&o.dryRun, "dry-run", false, "preview without writing or probing")
 	f.BoolVar(&o.enabled, "enabled", false, "enable or disable, preserving credentials")
-	f.IntVar(&o.port, "port", 0, "listen port")
+	f.IntVar(&o.port, "port", 0, "local listen port")
+	f.IntVar(&o.externalPort, "external-port", 0, "public ingress port; 0 follows the listen port")
 	f.StringVar(&o.name, "name", "", "client display name")
 	f.StringVar(&o.fingerprint, "fingerprint", "", "client fingerprint; empty inherits global")
 	f.StringVar(&o.hop, "hop", "", "HY2 UDP range; empty disables hopping")
@@ -50,11 +51,11 @@ func parseNode(args []string) (*nodeOptions, error) {
 	o.kind = pos[0]
 	f.Visit(func(v *flag.Flag) { o.set[v.Name] = true })
 	changed := false
-	for _, name := range []string{"enabled", "port", "name", "fingerprint", "hop", "hop-seconds"} {
+	for _, name := range []string{"enabled", "port", "external-port", "name", "fingerprint", "hop", "hop-seconds"} {
 		changed = changed || o.set[name]
 	}
 	if !changed {
-		return nil, errors.New("node requires at least one setting: --enabled, --port, --name, --fingerprint, --hop, --hop-seconds")
+		return nil, errors.New("node requires at least one setting: --enabled, --port, --external-port, --name, --fingerprint, --hop, --hop-seconds")
 	}
 	if o.kind != "hy2" && (o.set["hop"] || o.set["hop-seconds"]) {
 		return nil, errors.New("--hop and --hop-seconds require hy2")
@@ -89,11 +90,14 @@ func (o *nodeOptions) candidate(base *model.State) (*model.State, error) {
 	if o.set["enabled"] {
 		n.Enabled = o.enabled
 	}
-	if !n.Enabled && (o.set["port"] || o.set["name"] || o.set["fingerprint"] || o.set["hop"] || o.set["hop-seconds"]) {
+	if !n.Enabled && (o.set["port"] || o.set["external-port"] || o.set["name"] || o.set["fingerprint"] || o.set["hop"] || o.set["hop-seconds"]) {
 		return nil, errors.New("change settings while the node is enabled; include --enabled=true to re-enable it")
 	}
 	if o.set["port"] {
 		n.Port = o.port
+	}
+	if o.set["external-port"] {
+		n.ExternalPort = o.externalPort
 	}
 	if o.set["name"] {
 		n.Name = o.name
@@ -137,6 +141,7 @@ func previewNode(w io.Writer, base, candidate *model.State, kind string) error {
 	view := func(s *model.State) map[string]any {
 		n := s.Nodes[kind]
 		v := map[string]any{"enabled": n.Enabled, "name": n.Name, "port": n.Port,
+			"external_port": n.ExternalPort, "client_port": model.ClientPort(n),
 			"needs_certificate": model.NeedsCert(s), "needs_web": model.NeedsWeb(s)}
 		if kind == "hy2" {
 			v["hop"], v["hop_seconds"] = n.Hop, n.HopSeconds

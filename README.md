@@ -13,6 +13,7 @@
 - VLESS + REALITY + Vision、AnyTLS + REALITY、VLESS WebSocket + TLS，以及 Hysteria2。
 - REALITY 可使用自己的 TLS 站点或外部 TLS 目标；reality、anytls 节点可分别覆盖目标与客户端指纹。
 - WS 可选 Cloudflare CDN；HY2 可选 UDP 跳跃、salamander 混淆。IPv6 默认关闭。
+- 开发分支支持 NAT 独立公网端口：本机监听、客户端导出及两侧冲突检查分别处理，配置与限制见 [docs/NAT.md](docs/NAT.md)。
 - 生成 sing-box 完整客户端配置、独立 outbounds、Mihomo YAML 和可分享 URI。AnyTLS + REALITY 仅提供 sing-box JSON，不向 Mihomo 或 URI 输出不兼容条目。
 - 交互配置、应用与恢复事务、显式核心升级、凭据轮换、加密备份与新机恢复、续期调度和 BBR 控制。
 
@@ -125,6 +126,8 @@ sh ./install.sh install --config node.json --token-file /root/cloudflare-token
 
 ~~~sh
 vpskit node reality --port 4443 --dry-run
+# NAT 示例：公网 24430 映射到本机 443；仅生成配置，不创建服务商映射
+vpskit node reality --port 443 --external-port 24430 --dry-run
 vpskit node reality --port 4443
 vpskit node anytls --enabled=false
 vpskit node anytls --enabled=true

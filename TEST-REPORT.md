@@ -1,3 +1,21 @@
+# NAT 支持开发分支验收 — 2026-12-10
+
+本轮在 v0.2.4 基础上新增独立公网端口，尚未发布。配置见 [docs/NAT.md](docs/NAT.md)，统计及日志 SHA256 见 [evidence/nat-20261210.json](evidence/nat-20261210.json)。
+
+| 检查 | 结果 |
+| --- | --- |
+| Windows amd64 全量，CLI 与双核心启用 | 11 包通过；610 个测试 PASS 事件、5 个符号链接权限 SKIP、0 FAIL；按包串行运行 |
+| Ubuntu 24.04 WSL2 amd64 全量，CLI 与双核心启用 | 11 包通过；613 个测试 PASS 事件、0 SKIP、0 FAIL；交叉编译测试二进制后在 Linux 执行 |
+| NAT 真实核心回环 | sing-box 四协议与 Mihomo 三协议经 TCP/UDP 本地转发连通，外部端口与监听端口不同；HY2 错误 CA/域名拒绝通过 |
+| NAT 功能回归 | 旧 schema、保存/读取、两侧冲突、IPv4/IPv6 导出、离线候选、预览脱敏、映射取消、DNS 回环与向导保留设置通过 |
+| 静态检查与构建 | go vet、gofmt、git diff --check、Linux amd64/arm64 构建通过 |
+
+Windows 第一次默认并行全量运行中，原有指纹兼容测试的 sing-box/Mihomo 首次 chrome 进程启动超时；客户端包单独重跑和按包串行全量均通过。保留第一次失败的统计及日志摘要，不将其隐藏为首次通过。
+
+PASS 事件含子测试。Linux 用户级 systemd 用例已开启；不是 root VPS 或 OpenRC 验收。本地未执行 race，须由对应提交的 CI 追加。未操作目标 VPS 的业务部署或防火墙；未验证服务商 NAT、公网客户端、真实 ACME/CDN、整机重启或资源稳定性。
+
+---
+
 # GBOX 0.2.4 验收报告
 
 2026-12-04，修复自动续期丢失编辑、Mihomo 节点保留名冲突、事务日志写读上限不一致及证书热加载校验缺口。

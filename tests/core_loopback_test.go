@@ -38,6 +38,16 @@ import (
 // The production private-address reject rule is removed ONLY from the in-memory
 // test configuration so that the HTTP echo at 127.0.0.1 can be reached.
 func TestActualCoreLoopback(t *testing.T) {
+	actualCoreLoopback(t, false)
+}
+
+// The clients use unmodified exported public ports, forwarded to distinct local
+// listeners. This is a user-space loopback lab, not a provider NAT acceptance.
+func TestActualNATCoreLoopback(t *testing.T) {
+	actualCoreLoopback(t, true)
+}
+
+func actualCoreLoopback(t *testing.T, nat bool) {
 	singbox := localBinary(t, "VPSKIT_SING_BOX")
 	mihomo := os.Getenv("VPSKIT_MIHOMO")
 	if mihomo != "" {
@@ -78,6 +88,17 @@ func TestActualCoreLoopback(t *testing.T) {
 			network = "udp"
 		}
 		s.Nodes[kind].Port = nextPort(network)
+	}
+	if nat {
+		for _, kind := range model.Kinds {
+			network := "tcp"
+			if kind == "hy2" {
+				network = "udp"
+			}
+			n := s.Nodes[kind]
+			n.ExternalPort = nextPort(network)
+			startLoopbackPortForward(t, network, n.ExternalPort, n.Port)
+		}
 	}
 	s.FallbackPort = nextPort("tcp")
 	s.WSInnerPort = nextPort("tcp")

@@ -51,7 +51,7 @@ func usage() {
   vpskit configure                   交互修改配置 / 首次配置
   vpskit apply [--config FILE]        校验、应用，失败恢复
   vpskit node KIND --enabled=false   停用单节点，保留凭据
-  vpskit node KIND --port PORT [--name NAME --fingerprint chrome] [--dry-run]
+  vpskit node KIND --port PORT [--external-port PUBLIC_PORT] [--name NAME --fingerprint chrome] [--dry-run]
   vpskit node hy2 --hop 20000-20100 [--hop-seconds 30] [--dry-run]
   vpskit node KIND ... --config FILE --out NEWFILE  离线生成候选
   vpskit status|doctor|logs|export
@@ -754,11 +754,12 @@ func activate(ctx context.Context, m *platform.Manager, engine *app.Engine, s *m
 	}
 	fmt.Println("已应用配置，客户端文件：", paths.Exports())
 	for _, p := range model.Ports(s, false) {
-		fmt.Printf("需放行 %s %d (%s)\n", p.Protocol, p.Number, p.Purpose)
+		fmt.Printf("本机需放行 %s %d (%s)\n", p.Protocol, p.Number, p.Purpose)
 	}
-	if n := s.Nodes["hy2"]; n != nil && n.Enabled && n.Hop != "" {
-		fmt.Println("云安全组还需放行 UDP 跳跃范围：", n.Hop)
+	for _, p := range model.PublicPorts(s) {
+		fmt.Printf("公网需放行/映射 %s %d (%s)\n", p.Protocol, p.Number, p.Purpose)
 	}
+	fmt.Println("公网映射须在服务商侧配置；本机检查不能确认映射可达。")
 	return nil
 }
 func refreshManager(ctx context.Context, m *platform.Manager, source string) error {
@@ -823,7 +824,12 @@ func showStatus(ctx context.Context, m *platform.Manager) error {
 		fmt.Println("注意：state.json 存在尚未成功应用的修改。")
 	}
 	for _, p := range model.Ports(s, false) {
-		fmt.Printf("%s %d %s\n", p.Protocol, p.Number, p.Purpose)
+		n := s.Nodes[p.Purpose]
+		port := p.Number
+		if n != nil {
+			port = model.ClientPort(n)
+		}
+		fmt.Printf("%s 本机 %d 公网 %d %s\n", p.Protocol, p.Number, port, p.Purpose)
 	}
 	return nil
 }
@@ -1005,7 +1011,11 @@ func wizard(old *model.State) (result *model.State, err error) {
 			continue
 		}
 		n.Name = ask(kind+" 节点名称", n.Name)
-		n.Port, err = strconv.Atoi(ask(kind+" 端口", strconv.Itoa(n.Port)))
+		n.Port, err = strconv.Atoi(ask(kind+" 本机监听端口", strconv.Itoa(n.Port)))
+		if err != nil {
+			return nil, err
+		}
+		n.ExternalPort, err = strconv.Atoi(ask(kind+" 公网映射端口（0 跟随监听端口）", strconv.Itoa(n.ExternalPort)))
 		if err != nil {
 			return nil, err
 		}
@@ -1103,7 +1113,7 @@ func menu(ctx context.Context) (err error) {
 		switch cmd {
 		case "node":
 			kind := ask("协议 reality/anytls/ws/hy2", "reality")
-			action := ask("1 启用  2 停用  3 端口  4 名称  5 指纹  6 HY2 跳跃", "1")
+			action := ask("1 启用  2 停用  3 端口  4 名称  5 指纹  6 HY2 跳跃  7 公网映射端口", "1")
 			args = append(args, kind)
 			switch action {
 			case "1":
@@ -1116,6 +1126,8 @@ func menu(ctx context.Context) (err error) {
 				args = append(args, "--name", ask("节点名称", ""))
 			case "5":
 				args = append(args, "--fingerprint", ask("指纹（留空继承全局设置）", ""))
+			case "7":
+				args = append(args, "--external-port", ask("公网映射端口（0 跟随监听端口）", "0"))
 			case "6":
 				args = append(args, "--hop", ask("UDP 范围 START-END（留空关闭跳跃）", ""))
 			default:

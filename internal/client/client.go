@@ -100,7 +100,7 @@ func Render(s *model.State) (map[string][]byte, error) {
 
 func singBoxOutbound(s *model.State, kind string, n *model.Node) object {
 	types := map[string]string{"reality": "vless", "anytls": "anytls", "ws": "vless", "hy2": "hysteria2"}
-	a := object{"type": types[kind], "tag": n.Name, "server": s.Server, "server_port": n.Port}
+	a := object{"type": types[kind], "tag": n.Name, "server": s.Server, "server_port": model.ClientPort(n)}
 	if kind == "reality" || kind == "ws" {
 		a["uuid"] = n.UUID
 	} else {
@@ -139,7 +139,7 @@ func singBoxOutbound(s *model.State, kind string, n *model.Node) object {
 }
 
 func mihomoProxy(s *model.State, kind string, n *model.Node) object {
-	a := object{"name": n.Name, "server": s.Server, "port": n.Port}
+	a := object{"name": n.Name, "server": s.Server, "port": model.ClientPort(n)}
 	switch kind {
 	case "reality":
 		a["type"], a["uuid"], a["tls"], a["udp"] = "vless", n.UUID, true, true
@@ -169,7 +169,7 @@ func mihomoProxy(s *model.State, kind string, n *model.Node) object {
 }
 
 func shareLink(s *model.State, kind string, n *model.Node) string {
-	u := &url.URL{Scheme: "vless", Host: net.JoinHostPort(s.Server, strconv.Itoa(n.Port)), User: url.User(n.UUID), Fragment: n.Name}
+	u := &url.URL{Scheme: "vless", Host: net.JoinHostPort(s.Server, strconv.Itoa(model.ClientPort(n))), User: url.User(n.UUID), Fragment: n.Name}
 	q := make(url.Values)
 	switch kind {
 	case "reality":
@@ -184,7 +184,7 @@ func shareLink(s *model.State, kind string, n *model.Node) string {
 	case "ws":
 		host := wsHost(s, n)
 		if n.CDN {
-			u.Host = net.JoinHostPort(host, strconv.Itoa(n.Port))
+			u.Host = net.JoinHostPort(host, strconv.Itoa(model.ClientPort(n)))
 		}
 		q.Set("encryption", "none")
 		q.Set("security", "tls")

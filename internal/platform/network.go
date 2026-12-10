@@ -266,21 +266,27 @@ func (m *Manager) loopGuard(ctx context.Context, s *model.State) error {
 			}
 		}
 	}
+	var public []net.IP
 	if s.Server != "" {
 		ips, e := m.resolve(ctx, s.Server)
 		if e != nil {
 			return e
 		}
-		local = append(local, ips...)
+		public = ips
 	}
-	for _, target := range targets {
-		listens := false
-		for _, p := range model.Ports(s, true) {
-			if p.Protocol == "tcp" && p.Number == target.Port {
-				listens = true
+	listens := func(ports []model.Port, port int) bool {
+		for _, p := range ports {
+			if p.Protocol == "tcp" && p.Number == port {
+				return true
 			}
 		}
-		if !listens {
+		return false
+	}
+	localPorts, publicPorts := model.Ports(s, true), model.PublicPorts(s)
+	for _, target := range targets {
+		localListener := listens(localPorts, target.Port)
+		publicListener := listens(publicPorts, target.Port)
+		if !localListener && !publicListener {
 			continue
 		}
 		ips, e := m.resolve(ctx, target.Server)
@@ -288,9 +294,15 @@ func (m *Manager) loopGuard(ctx context.Context, s *model.State) error {
 			return e
 		}
 		for _, ip := range ips {
-			own := ip.IsLoopback() || ip.IsUnspecified()
+			own := localListener && (ip.IsLoopback() || ip.IsUnspecified())
 			for _, v := range local {
-				if ip.Equal(v) {
+				if localListener && ip.Equal(v) {
+					own = true
+				}
+			}
+			// A shared NAT public IP does not expose every container-local port.
+			for _, v := range public {
+				if publicListener && ip.Equal(v) {
 					own = true
 				}
 			}

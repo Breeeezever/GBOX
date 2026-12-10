@@ -29,6 +29,7 @@ type Node struct {
 	Enabled      bool    `json:"enabled"`
 	Name         string  `json:"name"`
 	Port         int     `json:"port"`
+	ExternalPort int     `json:"external_port,omitempty"`
 	UUID         string  `json:"uuid,omitempty"`
 	Password     string  `json:"password,omitempty"`
 	PrivateKey   string  `json:"private_key,omitempty"`
@@ -130,6 +131,15 @@ func EffectiveFingerprint(s *State, n *Node) string {
 	return s.Fingerprint
 }
 
+// ClientPort returns the public ingress port supplied by the operator. Zero
+// preserves direct-listener behavior; setting it never creates a NAT mapping.
+func ClientPort(n *Node) int {
+	if n.ExternalPort != 0 {
+		return n.ExternalPort
+	}
+	return n.Port
+}
+
 func hasSelf(s *State) bool {
 	if s == nil {
 		return false
@@ -197,7 +207,7 @@ type Port struct {
 	Purpose  string
 }
 
-// Ports returns public bindings, including the UDP redirect range. With internal
+// Ports returns local bindings, including the UDP redirect range. With internal
 // true it also includes managed loopback listeners. Protocols are lowercase.
 func Ports(s *State, internal bool) []Port {
 	if s == nil {
@@ -231,6 +241,18 @@ func Ports(s *State, internal bool) []Port {
 		}
 		if n := s.Nodes["ws"]; n != nil && n.Enabled {
 			out = append(out, Port{"tcp", s.WSInnerPort, "ws-inner"})
+		}
+	}
+	return out
+}
+
+// PublicPorts describes ingress on State.Server, including the WS origin when
+// CDN is enabled. Local socket/firewall inspection must use Ports instead.
+func PublicPorts(s *State) []Port {
+	out := Ports(s, false)
+	for i, p := range out {
+		if n := s.Nodes[p.Purpose]; n != nil {
+			out[i].Number = ClientPort(n)
 		}
 	}
 	return out

@@ -4,6 +4,8 @@
 
 主线最终回归使用更新后的 Windows CLI，全部测试环境变量开启。evidence/release-021.jsonl 记录 11 个包 PASS、522 个 test PASS 事件（含 subtests，不含包级 PASS）、4 个 SKIP（均为 Windows symlink 限制）、0 FAIL。go vet 退出码 0；7 项 shell 语法检查退出码均为 0。统计与证据归档由主线 TEST-REPORT.md 汇总；这些结果不扩展 Linux 或真实 Cloudflare/ACME 的验证范围。
 
+新增 NAT 端口支持的配置与限制见 [NAT.md](NAT.md)，2026-12-10 Windows/Linux 实际执行结果见主线 [TEST-REPORT.md](../TEST-REPORT.md)；下文原始 0.2.1 证据保留为历史范围。
+
 ## 当前证据与边界
 
 | 层级 | 已有证据 | 结论边界 |
@@ -43,6 +45,7 @@ Mihomo 回环修正、信任策略和三轮结果见 evidence/MIHOMO-LAB.md。ev
 | R18 | 卸载只清自有资产；purge 有明确凭据策略；不移除共享依赖 | 平台/主程序审阅 | 保留/清除两路径；全局 nft/系统软件包不变 |
 | R19 | 私有导出和凭据权限；无公开订阅；静态站无秘密 | 导出私钥断言；web/backup/store 包测试 | Unix 0600/0700、站点越界/symlink、日志脱敏 |
 | R20 | 远端 HTTP、持续下载和 UDP；迁移及长期运行 | 本轮未覆盖 | 独立网络客户端、持续运行、证书轮换与内存/进程观察 |
+| R21 | NAT 本机监听与公网端口分离；分别检查冲突及目标回环；导出与监听保持一致 | model/client/platform 的 NAT 用例、TestNodeNATMappingPreviewCandidateAndReset、TestActualNATCoreLoopback | 服务商映射与主机入站分别核对；外部 TCP/UDP 握手、重启及资源余量；不以本地转发替代公网验收 |
 
 ## 本地自动测试与回环复现
 

@@ -80,6 +80,15 @@ func checkJSON(d *json.Decoder, depth int, field string) error {
 // Validate: newly generated templates have blank deployment addresses. Python's
 // schema1 documents (including UTF-8 BOMs) remain readable.
 func Load(path string) (*State, error) {
+	data, err := ReadState(path)
+	if err != nil {
+		return nil, err
+	}
+	return Decode(data)
+}
+
+// ReadState bounds the byte snapshot used by both the loader and the web cache.
+func ReadState(path string) ([]byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("open state: %w", err)
@@ -89,6 +98,13 @@ func Load(path string) (*State, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read state: %w", err)
 	}
+	if len(data) > maxStateBytes {
+		return nil, fmt.Errorf("state JSON exceeds 1 MiB")
+	}
+	return data, nil
+}
+
+func Decode(data []byte) (*State, error) {
 	if len(data) > maxStateBytes {
 		return nil, fmt.Errorf("state JSON exceeds 1 MiB")
 	}

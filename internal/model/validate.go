@@ -3,14 +3,17 @@ package model
 import (
 	"crypto/ecdh"
 	"crypto/subtle"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/pem"
 	"fmt"
 	"net/mail"
 	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -160,7 +163,7 @@ func validateVersion(v string) error {
 	minor, e1 := strconv.ParseUint(m[1], 10, 32)
 	patch, e2 := strconv.ParseUint(m[2], 10, 32)
 	if e1 != nil || e2 != nil || minor < 14 || minor == 14 && patch < 7 {
-		return fmt.Errorf("core_version must be at least %s", CoreVersion)
+		return fmt.Errorf("core_version must be at least %s", MinimumCoreVersion)
 	}
 	return nil
 }
@@ -202,11 +205,11 @@ func validateTarget(t *Target, s *State) error {
 		}
 		// Catch literal/name-equal loops offline. DNS aliases and local network
 		// addresses also require the platform preflight/probe loop guard.
-		for _, p := range Ports(s, true) {
+		for _, p := range PublicPorts(s) {
 			if p.Protocol != "tcp" || p.Number != t.Port {
 				continue
 			}
-			if t.Server == s.Server || t.Server == s.Domain || p.Purpose == "fallback" && t.Server == "127.0.0.1" {
+			if t.Server == s.Server || t.Server == s.Domain {
 				return fmt.Errorf("external target loops into a local TCP listener")
 			}
 			if w := s.Nodes["ws"]; w != nil && w.Enabled && !w.CDN && t.Server == w.Host {
@@ -286,6 +289,14 @@ func validate(s *State) error {
 			return fmt.Errorf("certificate_mode must be cloudflare or files")
 		}
 	}
+	if s.HY2CA != "" {
+		if s.CertificateMode != "files" {
+			return fmt.Errorf("hy2_ca requires certificate_mode files; clear hy2_ca when switching to a public CA")
+		}
+		if _, err := ParseHY2CA(s.HY2CA); err != nil {
+			return err
+		}
+	}
 	// These names are owned by generated groups/inbounds or Mihomo's builtins.
 	// A native sing-box check alone cannot detect a Mihomo export collision.
 	names := map[string]bool{"proxy": true, "direct": true, "local": true,
@@ -307,6 +318,9 @@ func validate(s *State) error {
 		names[folded] = true
 		if !validPort(n.Port) {
 			return fmt.Errorf("nodes.%s.port must be 1..65535", k)
+		}
+		if n.ExternalPort != 0 && !validPort(n.ExternalPort) {
+			return fmt.Errorf("nodes.%s.external_port must be 0 or 1..65535", k)
 		}
 		if n.Fingerprint != "" && !fingerprint(n.Fingerprint) {
 			return fmt.Errorf("nodes.%s: unsupported fingerprint", k)
@@ -344,6 +358,9 @@ func validate(s *State) error {
 			return fmt.Errorf("nodes.ws.path must be / followed by 1..100 ASCII letters, digits, underscores, hyphens or non-repeated slashes")
 		}
 		if w.CDN {
+			if ClientPort(w) != w.Port {
+				return fmt.Errorf("nodes.ws: CDN requires matching listen and external ports; custom CDN origin port rules are not managed")
+			}
 			switch w.Port {
 			case 443, 2053, 2083, 2087, 2096, 8443:
 			default:
@@ -356,8 +373,17 @@ func validate(s *State) error {
 	}
 	h := s.Nodes["hy2"]
 	if h.Enabled {
-		if _, _, err := HopRange(h.Hop); err != nil {
+		ranges, err := HopRanges(h.Hop)
+		if err != nil {
 			return fmt.Errorf("nodes.hy2: %w", err)
+		}
+		parts := make([]string, len(ranges))
+		for i, r := range ranges {
+			parts[i] = r.String()
+		}
+		h.Hop = strings.Join(parts, ",")
+		if h.Hop != "" && ClientPort(h) != h.Port {
+			return fmt.Errorf("nodes.hy2: external_port remapping cannot be combined with hopping; disable hopping or forward the range unchanged")
 		}
 		if h.HopSeconds < 5 || h.HopSeconds > 600 {
 			return fmt.Errorf("nodes.hy2.hop_seconds must be 5..600")
@@ -394,14 +420,52 @@ func validate(s *State) error {
 			}
 		}
 	}
-	used := make(map[string]string)
-	for _, p := range Ports(s, true) {
-		key := p.Protocol + "/" + strconv.Itoa(p.Number)
+	if err := validateSubscription(s); err != nil {
+		return err
+	}
+	// HY2 is the sole UDP listener. Its bounded, disjoint hop ranges were
+	// validated above and cannot collide with TCP, even on the same number.
+	type binding struct {
+		protocol string
+		number   int
+	}
+	used := make(map[binding]string)
+	for _, p := range Listeners(s, true) {
+		key := binding{p.Protocol, p.Number}
 		if other, ok := used[key]; ok {
 			return fmt.Errorf("%s port %d conflict: %s and %s", p.Protocol, p.Number, other, p.Purpose)
 		}
 		used[key] = p.Purpose
 	}
+	public := make(map[binding]string)
+	for _, p := range PublicListeners(s) {
+		key := binding{p.Protocol, p.Number}
+		if other, ok := public[key]; ok {
+			return fmt.Errorf("public %s port %d conflict: %s and %s", p.Protocol, p.Number, other, p.Purpose)
+		}
+		public[key] = p.Purpose
+	}
 	s.Schema = 2
 	return nil
+}
+
+// ParseHY2CA accepts one self-signed CA, never a key or an unbounded PEM bundle.
+// Clients still verify the server leaf's signature, name, validity and purpose.
+func ParseHY2CA(value string) (*x509.Certificate, error) {
+	bad := func() (*x509.Certificate, error) {
+		return nil, fmt.Errorf("hy2_ca must contain one current self-signed CA certificate")
+	}
+	if len(value) > 64*1024 || strings.Count(value, "-----BEGIN ") != 1 || !strings.HasPrefix(strings.TrimSpace(value), "-----BEGIN CERTIFICATE-----") {
+		return bad()
+	}
+	block, rest := pem.Decode([]byte(value))
+	if block == nil || block.Type != "CERTIFICATE" || len(block.Headers) != 0 || strings.TrimSpace(string(rest)) != "" {
+		return bad()
+	}
+	ca, err := x509.ParseCertificate(block.Bytes)
+	now := time.Now()
+	if err != nil || !ca.IsCA || !ca.BasicConstraintsValid || now.Before(ca.NotBefore) || !now.Before(ca.NotAfter) || ca.CheckSignatureFrom(ca) != nil {
+		return bad()
+	}
+	return ca, nil
 }

@@ -19,6 +19,7 @@ import (
 	"time"
 )
 
+const releaseAPI = apiRoot + SingBox + "/releases/tags/v"
 const fixtureVersion = "1.14.7"
 const fixtureRoot = "sing-box-1.14.7-linux-amd64-musl"
 

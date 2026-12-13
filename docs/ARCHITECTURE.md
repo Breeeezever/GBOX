@@ -1,6 +1,10 @@
-# VPSKit Go 0.2.1 架构与边界
+# GBOX 0.4.1 架构与边界
 
-日期：2026-12-03。以 CONTRACT.md 为接口和需求基线，默认 sing-box 1.14.7。本文说明数据流、模块职责和已接线的恢复机制；证据范围及实机规程见 ACCEPTANCE.md，最终发布哈希与测试统计由主线 TEST-REPORT.md 汇总。旧 Python 实现及报告保留，其结果不计入 Go 版本验收。
+`cmd/vpskit` 将菜单、节点、域名、DNS、证书、授权、订阅、系统内核与更新分开处理。命令只为特定操作构造候选配置。`internal/model` 负责状态校验和端口范围，`internal/app` 统一执行应用与回滚。命令示例见 [运维手册](OPERATIONS.md)。下方历史实验按原版本保留。
+
+- `update` 先确定版本和范围。`internal/core` 共用发行包下载、路径约束、平台选择、摘要校验和临时文件发布逻辑。管理器变更由验证后的候选进程在取得管理锁后执行，新旧程序不会互相等待同一把锁。
+- `domain`、`node` 和 `subscription` 的预览只读取配置。离线候选以独占方式新建文件。在线修改拒绝丢弃未提交编辑。由 `configure` 导入的授权在事务快照之后保存，独立的 `cf login` 可在部署前保存授权。
+- 跳跃端口段由 `model.HopRanges` 统一解析。预检、导出、映射、nft 规则与健康检查使用同一范围。系统包升级单独执行，BBR 单独保存 sysctl 原值。
 
 ## 数据与信任边界
 
@@ -14,13 +18,16 @@
 
 校验覆盖有界 JSON、地址和域名/SNI、端口及内部监听冲突、凭据、X25519 公私钥对应、重复或保留节点名、WS Host/路径、CDN 域名限制和跳跃范围。平台另检查端口占用及 external 目标解析到本机监听的循环风险。
 
-状态、服务端配置、客户端导出、TLS 私钥、Cloudflare Token、ACME account 与备份口令均按秘密处理。客户端导出含访问密码/UUID，不能含 REALITY 私钥。默认站点只读取 Data/site 的公开资产，不提供公开订阅；备份默认排除 Token。
+状态、服务端配置、客户端导出、TLS 私钥、Cloudflare Token、ACME account 与备份口令均按秘密处理。客户端导出含访问密码/UUID，不能含 REALITY 私钥。默认站点只读取 Data/site 的公开资产。HTTPS 订阅路由使用独立令牌鉴权，读取 applied-state 并按内容摘要复用客户端数据；不公开私有文件目录。订阅端口、SAN、健康检查与回滚复用现有生命周期，设计与命令见 [SUBSCRIPTIONS.md](SUBSCRIPTIONS.md)。备份默认排除 Cloudflare Token；订阅令牌随加密状态备份保存。
 
 ## 包与依赖方向
 
 | 包 | 职责与边界 |
 |---|---|
 | cmd/vpskit | 参数、交互向导/菜单、退出码、Linux/权限保护、管理锁和跨包编排 |
+| internal/diagnostics | 汇总服务、证书、订阅、容器资源与事务状态，供文本与 JSON 面板共用 |
+| internal/planner | 比较候选配置与已应用配置，判断变更范围和是否需要重启服务 |
+| internal/updater | 识别管理器构建，计算管理器和核心的升级范围，校验发行渠道 |
 | internal/model | 版本化状态、路径、默认凭据、校验、逐节点 target/fingerprint、证书域名与端口拓扑 |
 | internal/core | 纯服务端配置生成；候选核心下载/摘要核对、check 与 TLS1.3+h2 探测；不直接覆盖运行核心 |
 | internal/client | 纯 sing-box/Mihomo/URI 生成；无文件写入，统一使用 model 语义 |
@@ -79,6 +86,8 @@ hop-apply --boot 在 gate 后读取已提交配置，不进入 generic Recover�
 ## 证书与备份生命周期
 
 证书域名按启用节点合并：self REALITY 与 HY2 使用 Domain，WS 使用 Host，去重。external REALITY-only 无本地证书或站点需求。files 模式验证已有证书；Cloudflare 模式使用显式 Token 或受限 Etc/cloudflare-token 文件。仅当证书覆盖 SAN、key 匹配且余期大于 30 天才复用，renew 不能只看日期。
+
+Cloudflare 首次授权由 `configure` 或 `cf login` 编排，采用隐藏终端输入或有界私密文件。GET 检查最接近的可访问 Zone 和挑战 TXT 读取后才保存；失败保留旧凭据。`cf status/logout` 共用管理锁，遇到未恢复事务先停止，避免与续期、配置回滚冲突；登录不启动服务，退出仅移除本机 Token。写权限由真正 DNS01 创建 TXT 时确认。详见 [Cloudflare 授权流程](CLOUDFLARE.md)。
 
 DNS-01 保留 account，只清理本次创建的 TXT。签发/替换失败保留旧有效证书对；web 热载入与核心证书刷新是不同路径，均须验收。systemd 定时器或 OpenRC periodic 执行 Self renew，web 内不另启 ACME 循环。本机 Cloudflare/ACME 只有 mock 证据，没有真实 Token、生产 DNS 变更、真实签发或续期证明。
 

@@ -4,6 +4,8 @@
 
 主线最终回归使用更新后的 Windows CLI，全部测试环境变量开启。evidence/release-021.jsonl 记录 11 个包 PASS、522 个 test PASS 事件（含 subtests，不含包级 PASS）、4 个 SKIP（均为 Windows symlink 限制）、0 FAIL。go vet 退出码 0；7 项 shell 语法检查退出码均为 0。统计与证据归档由主线 TEST-REPORT.md 汇总；这些结果不扩展 Linux 或真实 Cloudflare/ACME 的验证范围。
 
+新增 NAT 端口支持的配置与限制见 [NAT.md](NAT.md)，2026-12-10 Windows/Linux 实际执行结果见主线 [TEST-REPORT.md](../TEST-REPORT.md)；下文原始 0.2.1 证据保留为历史范围。
+
 ## 当前证据与边界
 
 | 层级 | 已有证据 | 结论边界 |
@@ -41,8 +43,9 @@ Mihomo 回环修正、信任策略和三轮结果见 evidence/MIHOMO-LAB.md。ev
 | R16 | 上线前拒绝不支持 OS/init；校验候选核心、不覆盖正在运行核心 | app/core/platform 源码与包测试 | musl amd64/arm64 实机、下载中断、校验失败 |
 | R17 | renew/doctor/status/logs/upgrade/rotate/restore/uninstall/bbr 入口及交互菜单 | 主集成者 CLI 测试与人工验收 | 每条命令成功/失败码、并发、断网、重启 |
 | R18 | 卸载只清自有资产；purge 有明确凭据策略；不移除共享依赖 | 平台/主程序审阅 | 保留/清除两路径；全局 nft/系统软件包不变 |
-| R19 | 私有导出和凭据权限；无公开订阅；静态站无秘密 | 导出私钥断言；web/backup/store 包测试 | Unix 0600/0700、站点越界/symlink、日志脱敏 |
+| R19 | 私有导出和凭据权限；订阅须独立令牌鉴权；静态站无秘密 | 导出私钥断言；web/backup/store 包测试 | Unix 0600/0700、站点越界/symlink、日志脱敏 |
 | R20 | 远端 HTTP、持续下载和 UDP；迁移及长期运行 | 本轮未覆盖 | 独立网络客户端、持续运行、证书轮换与内存/进程观察 |
+| R21 | NAT 本机监听与公网端口分离；分别检查冲突及目标回环；导出与监听保持一致 | model/client/platform 的 NAT 用例、TestNodeNATMappingPreviewCandidateAndReset、TestActualNATCoreLoopback | 服务商映射与主机入站分别核对；外部 TCP/UDP 握手、重启及资源余量；不以本地转发替代公网验收 |
 
 ## 本地自动测试与回环复现
 
@@ -120,7 +123,7 @@ printf '%s\n' "$rc" > acceptance-evidence/integration.exit
 10. 失败矩阵逐项执行：无效配置、TCP443 占用、无效核心、下载/摘要失败、签证失败、启动失败、健康失败、Enable 失败、Prepare 失败。每次比较 state/applied-state/server/exports、核心、自管理程序、服务文件/启用状态、证书和 nft。先部署443，再手改 state 为4443，诱发失败：恢复后 state 与 applied 都应是443，核心和导出仍指向443；旧配置须仍能远端连接。无效候选不得先停旧服务。
 11. 中断：在候选校验后、停止后、文件写入后、服务启动后和提交前分别强制终止管理进程；再次进入管理命令触发 journal 恢复。保留未恢复 journal 时应报错，不得继续覆盖。重启后检测持久日志及目录 fsync 边界。不得把单次 goroutine 异常当作断电恢复证明。
 12. 在源 VPS 创建 backup，确认默认不含 Token、applied 与手改未应用 state 不一致时拒绝。错误密码、篡改、截断、超限、重复/越界/符号链接资产均应拒绝。到第二台干净 VPS restore --server 新地址，核对所有 UUID/密码/REALITY 公私钥/网站不变，地址已更新，再跑四协议。非空目标应拒绝覆盖；失败恢复不能损坏旧资产。
-13. 逐项测试 rotate、upgrade、并发 apply/renew/hop（管理锁无自递归超时）、status/logs/doctor、uninstall --yes 和独立 purge 路径。确认无订阅暴露、Unix 权限及原第三方防火墙/共享软件包保留。卸载前后留存可核对证据。
+13. 逐项测试 rotate、upgrade、并发 apply/renew/hop（管理锁无自递归超时）、status/logs/doctor、uninstall --yes 和独立 purge 路径。确认订阅无令牌/旧令牌返回 404、Unix 权限及原第三方防火墙/共享软件包保留。卸载前后留存可核对证据。
 
 ## 启动恢复专项验收
 

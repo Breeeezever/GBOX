@@ -6,8 +6,9 @@ import (
 	"sort"
 )
 
-const Version = "0.2.4"
-const CoreVersion = "1.14.7"
+const Version = "0.4.1"
+const CoreVersion = "1.14.9"
+const MinimumCoreVersion = "1.14.7"
 
 var Kinds = []string{"reality", "anytls", "ws", "hy2"}
 
@@ -29,6 +30,7 @@ type Node struct {
 	Enabled      bool    `json:"enabled"`
 	Name         string  `json:"name"`
 	Port         int     `json:"port"`
+	ExternalPort int     `json:"external_port,omitempty"`
 	UUID         string  `json:"uuid,omitempty"`
 	Password     string  `json:"password,omitempty"`
 	PrivateKey   string  `json:"private_key,omitempty"`
@@ -45,6 +47,7 @@ type Node struct {
 	Target       *Target `json:"target,omitempty"`
 }
 type State struct {
+	Subscription    *Subscription    `json:"subscription,omitempty"`
 	Schema          int              `json:"schema"`
 	CoreVersion     string           `json:"core_version"`
 	Server          string           `json:"server"`
@@ -55,6 +58,7 @@ type State struct {
 	IPv6            bool             `json:"ipv6"`
 	FallbackPort    int              `json:"fallback_port"`
 	WSInnerPort     int              `json:"ws_inner_port"`
+	HY2CA           string           `json:"hy2_ca,omitempty"`
 	CertificateMode string           `json:"certificate_mode"`
 	Email           string           `json:"email"`
 	Nodes           map[string]*Node `json:"nodes"`
@@ -86,6 +90,10 @@ func Clone(s *State) *State {
 		return nil
 	}
 	out := *s
+	if s.Subscription != nil {
+		sub := *s.Subscription
+		out.Subscription = &sub
+	}
 	if s.Nodes != nil {
 		out.Nodes = make(map[string]*Node, len(s.Nodes))
 		for k, n := range s.Nodes {
@@ -130,6 +138,15 @@ func EffectiveFingerprint(s *State, n *Node) string {
 	return s.Fingerprint
 }
 
+// ClientPort returns the public ingress port supplied by the operator. Zero
+// preserves direct-listener behavior; setting it never creates a NAT mapping.
+func ClientPort(n *Node) int {
+	if n.ExternalPort != 0 {
+		return n.ExternalPort
+	}
+	return n.Port
+}
+
 func hasSelf(s *State) bool {
 	if s == nil {
 		return false
@@ -147,6 +164,10 @@ func CertDomains(s *State) []string {
 		return nil
 	}
 	names := make(map[string]bool)
+	if s.Subscription != nil {
+		domain, _ := SubscriptionEndpoint(s)
+		names[domain] = true
+	}
 	if hasSelf(s) {
 		names[s.Domain] = true
 	}
@@ -166,6 +187,9 @@ func CertDomains(s *State) []string {
 	return out
 }
 func NeedsCert(s *State) bool {
+	if s != nil && s.Subscription != nil {
+		return true
+	}
 	// Do not let a missing, invalid domain suppress certificate validation.
 	if hasSelf(s) {
 		return true
@@ -181,6 +205,9 @@ func NeedsCert(s *State) bool {
 	return false
 }
 func NeedsWeb(s *State) bool {
+	if s != nil && s.Subscription != nil {
+		return true
+	}
 	if hasSelf(s) {
 		return true
 	}
@@ -197,9 +224,15 @@ type Port struct {
 	Purpose  string
 }
 
-// Ports returns public bindings, including the UDP redirect range. With internal
+// Ports returns local bindings, including the UDP redirect range. With internal
 // true it also includes managed loopback listeners. Protocols are lowercase.
 func Ports(s *State, internal bool) []Port {
+	return ports(s, internal, true)
+}
+
+// Listeners lists actual sockets. Redirect ranges are not separate sockets.
+func Listeners(s *State, internal bool) []Port { return ports(s, internal, false) }
+func ports(s *State, internal, expand bool) []Port {
 	if s == nil {
 		return nil
 	}
@@ -214,10 +247,10 @@ func Ports(s *State, internal bool) []Port {
 			protocol = "udp"
 		}
 		out = append(out, Port{protocol, n.Port, k})
-		if k == "hy2" {
-			a, b, err := HopRange(n.Hop)
-			if err == nil && a > 0 {
-				for p := a; p <= b; p++ {
+		if expand && k == "hy2" {
+			ranges, _ := HopRanges(n.Hop)
+			for _, r := range ranges {
+				for p := r.Start; p <= r.End; p++ {
 					if p != n.Port {
 						out = append(out, Port{"udp", p, "hy2-hop"})
 					}
@@ -225,12 +258,35 @@ func Ports(s *State, internal bool) []Port {
 			}
 		}
 	}
+	if s.Subscription != nil && s.Subscription.Port > 0 {
+		out = append(out, Port{"tcp", s.Subscription.Port, "subscription"})
+	}
 	if internal {
 		if hasSelf(s) {
 			out = append(out, Port{"tcp", s.FallbackPort, "fallback"})
 		}
 		if n := s.Nodes["ws"]; n != nil && n.Enabled {
 			out = append(out, Port{"tcp", s.WSInnerPort, "ws-inner"})
+		}
+	}
+	return out
+}
+
+// PublicPorts describes ingress on State.Server, including the WS origin when
+// CDN is enabled. Local socket/firewall inspection must use Ports instead.
+func PublicPorts(s *State) []Port {
+	return publicPorts(s, true)
+}
+
+func PublicListeners(s *State) []Port { return publicPorts(s, false) }
+func publicPorts(s *State, expand bool) []Port {
+	out := ports(s, false, expand)
+	for i, p := range out {
+		if p.Purpose == "subscription" && s.Subscription.ExternalPort != 0 {
+			out[i].Number = s.Subscription.ExternalPort
+		}
+		if n := s.Nodes[p.Purpose]; n != nil {
+			out[i].Number = ClientPort(n)
 		}
 	}
 	return out

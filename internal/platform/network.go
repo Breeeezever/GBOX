@@ -157,20 +157,26 @@ func (m *Manager) Preflight(ctx context.Context, s *model.State) error {
 	if e != nil {
 		return e
 	}
-	wanted := model.Ports(s, true)
-	h := s.Nodes["hy2"]
-	start, end := 0, 0
-	if h != nil && h.Enabled {
-		start, end, e = model.HopRange(h.Hop)
-		if e != nil {
-			return e
+	var ranges []model.PortRange
+	if hasHop(s) {
+		parsed, err := model.HopRanges(s.Nodes["hy2"].Hop)
+		if err != nil {
+			return err
 		}
+		ranges = parsed
+	}
+	wanted := map[string]map[int]bool{"tcp": {}, "udp": {}}
+	for _, p := range model.Listeners(s, true) {
+		wanted[p.Protocol][p.Number] = true
 	}
 	for _, l := range list {
-		conflict := l.protocol == "udp" && start > 0 && l.port >= start && l.port <= end
-		for _, p := range wanted {
-			if p.Protocol == l.protocol && p.Number == l.port {
-				conflict = true
+		conflict := wanted[l.protocol][l.port]
+		if !conflict && l.protocol == "udp" {
+			for _, r := range ranges {
+				if l.port >= r.Start && l.port <= r.End {
+					conflict = true
+					break
+				}
 			}
 		}
 		if conflict && !m.owned(ctx, l) {
@@ -266,21 +272,27 @@ func (m *Manager) loopGuard(ctx context.Context, s *model.State) error {
 			}
 		}
 	}
+	var public []net.IP
 	if s.Server != "" {
 		ips, e := m.resolve(ctx, s.Server)
 		if e != nil {
 			return e
 		}
-		local = append(local, ips...)
+		public = ips
 	}
-	for _, target := range targets {
-		listens := false
-		for _, p := range model.Ports(s, true) {
-			if p.Protocol == "tcp" && p.Number == target.Port {
-				listens = true
+	listens := func(ports []model.Port, port int) bool {
+		for _, p := range ports {
+			if p.Protocol == "tcp" && p.Number == port {
+				return true
 			}
 		}
-		if !listens {
+		return false
+	}
+	localPorts, publicPorts := model.Listeners(s, true), model.PublicListeners(s)
+	for _, target := range targets {
+		localListener := listens(localPorts, target.Port)
+		publicListener := listens(publicPorts, target.Port)
+		if !localListener && !publicListener {
 			continue
 		}
 		ips, e := m.resolve(ctx, target.Server)
@@ -288,9 +300,15 @@ func (m *Manager) loopGuard(ctx context.Context, s *model.State) error {
 			return e
 		}
 		for _, ip := range ips {
-			own := ip.IsLoopback() || ip.IsUnspecified()
+			own := localListener && (ip.IsLoopback() || ip.IsUnspecified())
 			for _, v := range local {
-				if ip.Equal(v) {
+				if localListener && ip.Equal(v) {
+					own = true
+				}
+			}
+			// A shared NAT public IP does not expose every container-local port.
+			for _, v := range public {
+				if publicListener && ip.Equal(v) {
 					own = true
 				}
 			}
@@ -318,14 +336,39 @@ func HopRules(s *model.State) (string, error) {
 		return "", nil
 	}
 	h := s.Nodes["hy2"]
-	lo, hi, e := model.HopRange(h.Hop)
+	ranges, e := model.HopRanges(h.Hop)
 	if e != nil {
 		return "", e
 	}
-	if lo < 1 || hi < lo || hi > 65535 || h.Port < 1 || h.Port > 65535 {
-		return "", errors.New("invalid HY2 hop/base port")
+	if h.Port < 1 || h.Port > 65535 {
+		return "", errors.New("invalid HY2 base port")
 	}
-	return fmt.Sprintf("table inet vpskit {\n chain prerouting {\n  type nat hook prerouting priority dstnat; policy accept;\n  meta l4proto udp udp dport %d-%d counter redirect to :%d\n }\n}\n", lo, hi, h.Port), nil
+	var b strings.Builder
+	b.WriteString("table inet vpskit {\n chain prerouting {\n  type nat hook prerouting priority dstnat; policy accept;\n")
+	for _, r := range ranges {
+		fmt.Fprintf(&b, "  meta l4proto udp udp dport %s counter redirect to :%d\n", r.NFT(), h.Port)
+	}
+	b.WriteString(" }\n}\n")
+	return b.String(), nil
+}
+
+var hopRulePattern = regexp.MustCompile(`udp dport ([0-9]+(?:-[0-9]+)?) (?:counter(?: packets [0-9]+ bytes [0-9]+)? )?redirect to :([0-9]+)\b`)
+
+func matchesHopRules(text string, h *model.Node) bool {
+	ranges, err := model.HopRanges(h.Hop)
+	if err != nil || len(ranges) == 0 || !strings.Contains(text, "hook prerouting") {
+		return false
+	}
+	rules := hopRulePattern.FindAllStringSubmatch(text, -1)
+	if len(rules) != len(ranges) || strings.Count(text, "redirect to") != len(rules) {
+		return false
+	}
+	for i, r := range ranges {
+		if rules[i][1] != r.NFT() || rules[i][2] != strconv.Itoa(h.Port) {
+			return false
+		}
+	}
+	return true
 }
 func (m *Manager) tableExists(ctx context.Context) (bool, error) {
 	out, e := m.run(ctx, "nft", "list", "tables")

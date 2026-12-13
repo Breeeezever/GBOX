@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -227,5 +228,89 @@ func TestNodeInstalledPreviewRejectsPendingEditsAndJournal(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(journal); string(b) != "pending" {
 		t.Fatal("preview recovered or changed journal")
+	}
+}
+
+func TestNodeNATMappingPreviewCandidateAndReset(t *testing.T) {
+	base := nodeFixture(t)
+	for _, kind := range model.Kinds {
+		t.Run(kind, func(t *testing.T) {
+			o, err := parseNode([]string{kind, "--external-port", "20221"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			candidate, err := o.candidate(base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			oldServer, err := core.Render(base, paths)
+			if err != nil {
+				t.Fatal(err)
+			}
+			server, err := core.Render(candidate, paths)
+			if err != nil || !bytes.Equal(server, oldServer) {
+				t.Fatal("public mapping changed server listeners", err)
+			}
+			if base.Nodes[kind].ExternalPort != 0 {
+				t.Fatal("source changed")
+			}
+			var preview bytes.Buffer
+			if err = previewNode(&preview, base, candidate, kind); err != nil {
+				t.Fatal(err)
+			}
+			var view struct {
+				After struct {
+					Port         int
+					ExternalPort int `json:"external_port"`
+					ClientPort   int `json:"client_port"`
+				}
+			}
+			if err = json.Unmarshal(preview.Bytes(), &view); err != nil {
+				t.Fatal(err)
+			}
+			if view.After.Port != base.Nodes[kind].Port || view.After.ExternalPort != 20221 || view.After.ClientPort != 20221 {
+				t.Fatalf("misleading preview: %s", preview.String())
+			}
+			for _, n := range base.Nodes {
+				for _, secret := range []string{n.Password, n.PrivateKey, n.UUID} {
+					if secret != "" && strings.Contains(preview.String(), secret) {
+						t.Fatal("preview exposed credentials")
+					}
+				}
+			}
+			source := filepath.Join(t.TempDir(), "source.json")
+			dest := filepath.Join(t.TempDir(), "candidate.json")
+			body, _ := model.Encode(base)
+			if err = os.WriteFile(source, body, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err = run(context.Background(), []string{"node", kind, "--external-port", "20221", "--config", source, "--out", dest}); err != nil {
+				t.Fatal(err)
+			}
+			loaded, err := model.Load(dest)
+			if err != nil || !reflect.DeepEqual(loaded, candidate) {
+				t.Fatal("offline mapping candidate differed", err)
+			}
+			if now, _ := os.ReadFile(source); !bytes.Equal(now, body) {
+				t.Fatal("source overwritten")
+			}
+			reset, _ := parseNode([]string{kind, "--external-port", "0"})
+			restored, err := reset.candidate(candidate)
+			if err != nil || !reflect.DeepEqual(restored, base) {
+				t.Fatal("0 did not restore listen-port inheritance", err)
+			}
+		})
+	}
+	for _, args := range [][]string{
+		{"reality", "--external-port", "-1"}, {"hy2", "--external-port", "65536"},
+		{"reality", "--external-port", "9443"}, {"reality", "--enabled=false", "--external-port", "20221"},
+	} {
+		o, err := parseNode(args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = o.candidate(base); err == nil {
+			t.Fatalf("accepted invalid mapping: %v", args)
+		}
 	}
 }

@@ -75,6 +75,32 @@ func TestCLIOfflineLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	run(true, "validate", "--config", config)
+	var build struct{ Version, Channel, Commit, Platform string }
+	if err := json.Unmarshal(run(true, "version", "--json"), &build); err != nil || build.Version != model.Version || build.Commit == "" || build.Channel == "" || build.Platform == "" {
+		t.Fatal(build, err)
+	}
+	for _, tc := range []struct {
+		scope string
+		args  []string
+	}{
+		{"exports", []string{"node", "reality", "--name", "newname"}},
+		{"activate", []string{"domain", "set", "--domain", "new.example.org"}},
+		{"activate", []string{"subscription", "enable", "--port", "18443"}},
+	} {
+		data := run(true, append(tc.args, "--config", config, "--dry-run")...)
+		var view struct {
+			Plan struct {
+				Scope   string
+				Restart bool `json:"restart_services"`
+			}
+		}
+		if err := json.Unmarshal(data, &view); err != nil || view.Plan.Scope != tc.scope || view.Plan.Restart != (tc.scope == "activate") {
+			t.Fatalf("preview %v: %v %s", tc.args, err, data)
+		}
+		if bytes.Contains(data, []byte(s.Nodes["reality"].PrivateKey)) || bytes.Contains(data, []byte("\"token\"")) {
+			t.Fatal("private field in preview")
+		}
+	}
 	preview := run(true, "node", "reality", "--port", "4443", "--config", config, "--dry-run")
 	if bytes.Contains(preview, []byte(s.Nodes["reality"].PrivateKey)) {
 		t.Fatal("CLI preview exposed private key")

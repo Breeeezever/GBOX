@@ -45,12 +45,41 @@ func (e *Engine) roots() []string {
 	return append([]string{e.Paths.Etc, e.Paths.Lib, e.Paths.Exports(), filepath.Join(e.Paths.Data, "site"), e.Paths.Self}, e.ExtraRoots...)
 }
 func (e *Engine) JournalDir() string { return filepath.Join(e.Paths.Data, "transaction") }
-func (e *Engine) rollback(ctx context.Context, t *store.Transaction, touched bool) error {
+
+// A full activation checks every configured service. Recovery checks only the
+// services that were active before the transaction, including partial outages.
+type activeHealth interface {
+	HealthyActive(context.Context, *model.State, map[string]bool) error
+}
+
+func (e *Engine) checkRestored(ctx context.Context, old *model.State, active map[string]bool) error {
+	if len(active) == 0 {
+		return nil
+	}
+	if checker, ok := e.Services.(activeHealth); ok {
+		return checker.HealthyActive(ctx, old, active)
+	}
+	if active["vpskit-core"] || active["vpskit-web"] {
+		return e.Services.Healthy(ctx, old)
+	}
+	return nil
+}
+func (e *Engine) rollback(ctx context.Context, t *store.Transaction, touched bool) (err error) {
 	var errs []error
 	if er := t.ValidateSnapshot(); er != nil {
 		return er
 	}
-	if er := t.ClearActivating(); er != nil {
+	cleaning := false
+	if touched {
+		if er := t.StartRollback(); er != nil {
+			return er
+		}
+		defer func() {
+			if err != nil && !cleaning {
+				err = errors.Join(err, t.FailRollback())
+			}
+		}()
+	} else if er := t.ClearActivating(); er != nil {
 		return er
 	}
 	if touched {
@@ -87,17 +116,24 @@ func (e *Engine) rollback(ctx context.Context, t *store.Transaction, touched boo
 			errs = append(errs, er)
 		}
 		if old != nil {
-			if er = e.Services.Hop(ctx, old); er != nil {
-				errs = append(errs, er)
+			active := t.Journal.Active
+			live := active["vpskit-core"] || active["vpskit-web"]
+			if live {
+				er = e.Services.Hop(ctx, old)
+			} else {
+				er = e.Services.ClearHop(ctx)
 			}
-			if e.RestoreActive != nil {
-				if er = e.RestoreActive(ctx, old, t.Journal.Active); er != nil {
-					errs = append(errs, er)
+			if er == nil {
+				if e.RestoreActive != nil {
+					er = e.RestoreActive(ctx, old, active)
+				} else if live {
+					er = e.Services.Start(ctx, old)
 				}
-			} else if t.Journal.Active["vpskit-core"] || t.Journal.Active["vpskit-web"] {
-				if er = e.Services.Start(ctx, old); er != nil {
-					errs = append(errs, er)
-				}
+			}
+			if er != nil {
+				errs = append(errs, er)
+			} else if er = e.checkRestored(ctx, old, active); er != nil {
+				errs = append(errs, fmt.Errorf("restored services unhealthy: %w", er))
 			}
 		} else {
 			if er = e.Services.ClearHop(ctx); er != nil {
@@ -106,6 +142,8 @@ func (e *Engine) rollback(ctx context.Context, t *store.Transaction, touched boo
 		}
 	}
 	if len(errs) == 0 {
+		// A cleanup failure must not recreate a partially removed journal.
+		cleaning = true
 		return t.Clean()
 	}
 	return errors.Join(errs...)
@@ -114,14 +152,17 @@ func (e *Engine) Recover(ctx context.Context) error {
 	if _, er := os.Stat(e.JournalDir()); errors.Is(er, os.ErrNotExist) {
 		return nil
 	}
-	t, er := store.Open(e.JournalDir(), e.roots())
+	t, er := store.Open(e.JournalDir(), e.recoveryRoots())
 	if er != nil {
 		return fmt.Errorf("cannot read pending transaction: %w", er)
 	}
 	if t.Journal.Committed {
 		return t.Clean()
 	}
-	return e.rollback(ctx, t, true)
+	if t.Journal.Phase == store.Metadata {
+		return restoreLight(t)
+	}
+	return e.rollback(ctx, t, t.Journal.Phase != store.Prepared || t.Journal.Activating)
 }
 
 // RecoverBoot runs before service jobs. It restores durable files and boot
@@ -134,12 +175,15 @@ func (e *Engine) RecoverBoot(ctx context.Context) error {
 	if _, er := os.Stat(e.JournalDir()); errors.Is(er, os.ErrNotExist) {
 		return nil
 	}
-	t, er := store.Open(e.JournalDir(), e.roots())
+	t, er := store.Open(e.JournalDir(), e.recoveryRoots())
 	if er != nil {
 		return er
 	}
 	if t.Journal.Committed {
 		return t.Clean()
+	}
+	if t.Journal.Phase == store.Metadata {
+		return restoreLight(t)
 	}
 	if er = t.ClearActivating(); er != nil {
 		return er
@@ -166,7 +210,7 @@ func (e *Engine) ActivationOwnedBy(pid int) bool {
 	if pid <= 0 {
 		return false
 	}
-	t, er := store.Open(e.JournalDir(), e.roots())
+	t, er := store.Open(e.JournalDir(), e.recoveryRoots())
 	return er == nil && !t.Journal.Committed && t.Journal.Activating && t.Journal.OwnerPID == pid
 }
 func (e *Engine) Apply(ctx context.Context, s *model.State, o Options) (err error) {
@@ -260,6 +304,10 @@ func (e *Engine) Apply(ctx context.Context, s *model.State, o Options) (err erro
 	if err = check(ctx, e.Paths.Core(), clientCandidate); err != nil {
 		return err
 	}
+	// Persist this before Stop. A crash in Stop must resume as a full recovery.
+	if err = t.SetPhase(store.Switching); err != nil {
+		return err
+	}
 	touched = true
 	if err = e.Services.Stop(ctx); err != nil {
 		return err
@@ -279,13 +327,8 @@ func (e *Engine) Apply(ctx context.Context, s *model.State, o Options) (err erro
 	if err = store.Atomic(filepath.Join(e.Paths.Etc, "running-state.json"), encoded, 0600); err != nil {
 		return err
 	}
-	for name, data := range exports {
-		if filepath.Base(name) != name {
-			return fmt.Errorf("unsafe export name")
-		}
-		if err = store.Atomic(filepath.Join(e.Paths.Exports(), name), data, 0600); err != nil {
-			return err
-		}
+	if err = e.writeExports(exports); err != nil {
+		return err
 	}
 	if err = e.Services.Hop(ctx, s); err != nil {
 		return err
@@ -293,7 +336,17 @@ func (e *Engine) Apply(ctx context.Context, s *model.State, o Options) (err erro
 	if err = t.MarkActivating(); err != nil {
 		return err
 	}
-	if err = e.Services.Start(ctx, s); err != nil {
+	if prepared, ok := e.Services.(interface {
+		StartPrepared(context.Context, *model.State) error
+	}); ok {
+		err = prepared.StartPrepared(ctx, s)
+	} else {
+		err = e.Services.Start(ctx, s)
+	}
+	if err != nil {
+		return err
+	}
+	if err = t.SetPhase(store.Verifying); err != nil {
 		return err
 	}
 	if err = e.Services.Healthy(ctx, s); err != nil {

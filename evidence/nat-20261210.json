@@ -1,0 +1,154 @@
+{
+  "date": "2026-12-10",
+  "base": "826d8c2d2f2b6e3b1afb364145ac20a6993886b5",
+  "branch": "feat/nat-ports",
+  "release_status": "unreleased; not included in v0.2.4",
+  "windows": {
+    "command": "go test -mod=readonly -p 1 -json -count=1 -timeout 8m ./...",
+    "packages_passed": 11,
+    "events": {
+      "pass": 610,
+      "skip": 5
+    },
+    "log_sha256": "8d8609434b622130d3f93e3fc373e6f10b43c55c3d74910939e164eb81cafdc1",
+    "initial_parallel_run": {
+      "events": {
+        "pass": 603,
+        "fail": 7,
+        "skip": 5
+      },
+      "failure": "existing fingerprint checks: first chrome sing-box/Mihomo process startup exceeded the existing timeout",
+      "log_sha256": "75122134681fde73a6766a26600517002e463d249addb3e53e6010eb5dfaf94f"
+    },
+    "client_rerun": {
+      "events": {
+        "pass": 58
+      },
+      "log_sha256": "a9db366afb4631a34e0760cdbb3e2c78a68c2c0c1e8a9a8084134e443a24467c"
+    },
+    "skips": [
+      {
+        "package": "vpskit/internal/backup",
+        "test": "TestSourceAndRestoreSymlinksRejected/source-site"
+      },
+      {
+        "package": "vpskit/internal/backup",
+        "test": "TestSourceAndRestoreSymlinksRejected/restore-parent"
+      },
+      {
+        "package": "vpskit/internal/backup",
+        "test": "TestSourceAndRestoreSymlinksRejected/restore-target"
+      },
+      {
+        "package": "vpskit/internal/store",
+        "test": "TestCorruptSnapshotNeverMutatesLiveFiles/symlink"
+      },
+      {
+        "package": "vpskit/internal/web",
+        "test": "TestHandlerRejectsSymlinks"
+      }
+    ]
+  },
+  "linux": {
+    "environment": "Ubuntu 24.04 WSL2 amd64; cross-compiled tests executed natively",
+    "test_flags": "-test.v -test.timeout=240s",
+    "systemd_user_test": true,
+    "packages": [
+      {
+        "package": "app",
+        "pass": 21,
+        "skip": 0,
+        "fail": 0,
+        "sha256": "d1f1080e95711e3ea5752f2596680c61875ecf531c9b08cba2d59caecc8804fc"
+      },
+      {
+        "package": "backup",
+        "pass": 71,
+        "skip": 0,
+        "fail": 0,
+        "sha256": "8b8a1223735165b7f22be2ddc8c83db250aa80258483aac450a7bbe42149b0db"
+      },
+      {
+        "package": "cert",
+        "pass": 32,
+        "skip": 0,
+        "fail": 0,
+        "sha256": "955cfe43d595b2805583b79c8056e38ca1410fc478123741a9fd08e0c29d1ff2"
+      },
+      {
+        "package": "client",
+        "pass": 58,
+        "skip": 0,
+        "fail": 0,
+        "sha256": "98cdf41a0ccf525bbf40fd8a2e24342d07afb63c82f41fd81bc59ac776cb2335"
+      },
+      {
+        "package": "core",
+        "pass": 51,
+        "skip": 0,
+        "fail": 0,
+        "sha256": "870c1e6e7963250ef8dfd8642bd5e3bdade12696e9cfe02b724bb814777e9dd9"
+      },
+      {
+        "package": "model",
+        "pass": 145,
+        "skip": 0,
+        "fail": 0,
+        "sha256": "f8d4fea017566cedb4f9699f31dd18ee4e9824d4b4ff5f15c44391eca1a056de"
+      },
+      {
+        "package": "platform",
+        "pass": 71,
+        "skip": 0,
+        "fail": 0,
+        "sha256": "f9f0fec0d37ef711220d09a1a8c53603af6b2880c5ab142851b3324699ab9beb"
+      },
+      {
+        "package": "store",
+        "pass": 9,
+        "skip": 0,
+        "fail": 0,
+        "sha256": "a239be54d471a6deaf0eaea58c5e3e7ebce89259533b5ea20da77aea4faf05e5"
+      },
+      {
+        "package": "tests",
+        "pass": 104,
+        "skip": 0,
+        "fail": 0,
+        "sha256": "3afa2f32aca1e611a6bef7e8e98cb78fe8a848ffffc05101873655c38d6a639e"
+      },
+      {
+        "package": "vpskit",
+        "pass": 23,
+        "skip": 0,
+        "fail": 0,
+        "sha256": "79ade6e08b313c95d0a8a77cc4e7ad05bdb628548b40e0f9be07ffaa4f1d27e1"
+      },
+      {
+        "package": "web",
+        "pass": 28,
+        "skip": 0,
+        "fail": 0,
+        "sha256": "eaa5d126f2db28c90aee14b6eedae6f30a4358202b718bd78f034e5f2bb338bc"
+      }
+    ]
+  },
+  "checks": {
+    "go_vet": "passed",
+    "git_diff_check": "passed",
+    "gofmt": "clean",
+    "linux_amd64_build": "passed",
+    "linux_arm64_build": "passed",
+    "local_race": "not run: no native Linux Go/GCC toolchain; CI required"
+  },
+  "binaries": {
+    "vpskit.exe": "4fd74bb1066565c06b58ce4955ce7072709f7e45c3e8777b96ac919ed8ab5f13",
+    "vpskit-linux-amd64": "ee761bb6c8011b74fdb8fd4064b7a967003cf15d718ca6fef4fbf0f3baaabb5b",
+    "vpskit-linux-arm64": "1011a4f8e7c1aeddc3a5b6fa822a68d90d7fdec6cb45a0a0bd88c0f021cf2585"
+  },
+  "scope": [
+    "sing-box four protocols and Mihomo three protocols through distinct TCP/UDP forwarded ports",
+    "wrong-CA and wrong-SNI rejections retained",
+    "no VPS deployment, provider NAT, public clients, OpenRC reboot, production ACME/CDN acceptance"
+  ]
+}

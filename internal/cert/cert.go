@@ -34,6 +34,7 @@ const stagingDirectory = "https://acme-staging-v02.api.letsencrypt.org/directory
 // overrides permit a completely local ACME/Cloudflare test environment.
 type Options struct {
 	Token              string
+	RequireSystemTrust bool
 	Staging            bool
 	DirectoryURL       string
 	CloudflareAPI      string
@@ -84,13 +85,15 @@ func Ensure(ctx context.Context, s *model.State, p model.Paths, o Options) error
 	}
 	switch s.CertificateMode {
 	case "files":
-		_, err = loadAndValidate(p, names, time.Now(), 0)
+		_, err = InspectFiles(s, p.Cert(), p.Key(), false)
 		return err
 	case "cloudflare":
 	default:
 		return fmt.Errorf("unsupported certificate mode %q", s.CertificateMode)
 	}
-	if _, err := loadAndValidate(p, names, time.Now(), 30*24*time.Hour); err == nil {
+	// Switching from imported private material must not keep a private leaf
+	// merely because it has a matching SAN and a long remaining lifetime.
+	if existing, err := InspectFiles(s, p.Cert(), p.Key(), o.RequireSystemTrust); err == nil && !existing.RenewalDue {
 		return nil
 	}
 	email, err := mail.ParseAddress(s.Email)
@@ -131,7 +134,7 @@ func Ensure(ctx context.Context, s *model.State, p model.Paths, o Options) error
 	if err != nil {
 		return err
 	}
-	if _, err := validatePEM(chain, key, names, time.Now(), 0); err != nil {
+	if _, err := Inspect(s, chain, key, o.RequireSystemTrust); err != nil {
 		return fmt.Errorf("issued TLS pair rejected: %w", err)
 	}
 	return activatePair(p, chain, key)
@@ -153,11 +156,7 @@ func Validate(s *model.State, p model.Paths) error {
 	if err := recoverPair(p); err != nil {
 		return err
 	}
-	names, err := requiredNames(s)
-	if err != nil {
-		return err
-	}
-	_, err = loadAndValidate(p, names, time.Now(), 0)
+	_, err := InspectFiles(s, p.Cert(), p.Key(), false)
 	return err
 }
 
@@ -227,18 +226,6 @@ func requiredNames(s *model.State) ([]string, error) {
 		return nil, errors.New("certificate is required but has no domain names")
 	}
 	return names, nil
-}
-
-func loadAndValidate(p model.Paths, names []string, now time.Time, remaining time.Duration) (*x509.Certificate, error) {
-	chain, err := readRegular(p.Cert(), maxPEMSize)
-	if err != nil {
-		return nil, fmt.Errorf("read certificate: %w", err)
-	}
-	key, err := readRegular(p.Key(), maxPEMSize)
-	if err != nil {
-		return nil, fmt.Errorf("read private key: %w", err)
-	}
-	return validatePEM(chain, key, names, now, remaining)
 }
 
 func validatePEM(chain, key []byte, names []string, now time.Time, remaining time.Duration) (*x509.Certificate, error) {

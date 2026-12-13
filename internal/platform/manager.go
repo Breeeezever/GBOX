@@ -297,10 +297,21 @@ func (m *Manager) Start(ctx context.Context, s *model.State) error {
 	if e := m.guard(); e != nil {
 		return e
 	}
-	if e := m.resetFailures(ctx); e != nil {
+	if e := m.Hop(ctx, s); e != nil {
 		return e
 	}
-	if e := m.Hop(ctx, s); e != nil {
+	return m.StartPrepared(ctx, s)
+}
+
+// StartPrepared is used when the engine already installed the hop rules.
+func (m *Manager) StartPrepared(ctx context.Context, s *model.State) error {
+	if s == nil {
+		return errors.New("nil state")
+	}
+	if e := m.guard(); e != nil {
+		return e
+	}
+	if e := m.resetFailures(ctx); e != nil {
 		return e
 	}
 	if model.NeedsWeb(s) {
@@ -346,19 +357,25 @@ func (m *Manager) RestoreActive(ctx context.Context, s *model.State, active map[
 	if e := m.guard(); e != nil {
 		return e
 	}
+	if active["vpskit-core"] || active["vpskit-web"] {
+		if e := m.Hop(ctx, s); e != nil {
+			return e
+		}
+	} else if e := m.ClearHop(ctx); e != nil {
+		return e
+	}
+	return m.RestorePrepared(ctx, s, active)
+}
+
+// RestorePrepared is called after the engine has restored the old hop rules.
+func (m *Manager) RestorePrepared(ctx context.Context, _ *model.State, active map[string]bool) error {
+	if e := m.guard(); e != nil {
+		return e
+	}
 	if e := m.resetFailures(ctx); e != nil {
 		return e
 	}
 	var errs []error
-	if active["vpskit-core"] || active["vpskit-web"] {
-		if e := m.Hop(ctx, s); e != nil {
-			errs = append(errs, e)
-		}
-	} else {
-		if e := m.ClearHop(ctx); e != nil {
-			errs = append(errs, e)
-		}
-	}
 	// Keep the gate active whenever restored dependents require it, including
 	// journals from older versions. recover-boot must not call RestoreActive.
 	gateRequired := active["vpskit-recover"] || active["vpskit-core"] || active["vpskit-web"]
@@ -414,6 +431,12 @@ func (m *Manager) resetFailures(ctx context.Context) error {
 // Healthy waits for service startup and the expected owned sockets. The total
 // retry budget is ten seconds and parent cancellation interrupts every wait.
 func (m *Manager) Healthy(ctx context.Context, s *model.State) error {
+	return m.HealthyActive(ctx, s, nil)
+}
+
+// HealthyActive verifies the previous active set without starting or requiring
+// services which were stopped by the operator. A nil set is normal activation.
+func (m *Manager) HealthyActive(ctx context.Context, s *model.State, active map[string]bool) error {
 	if s == nil {
 		return errors.New("nil state")
 	}
@@ -427,7 +450,7 @@ func (m *Manager) Healthy(ctx context.Context, s *model.State) error {
 	defer cancel()
 	var last error
 	for {
-		if e := m.healthyOnce(ready, s); e == nil {
+		if e := m.healthyActiveOnce(ready, s, active); e == nil {
 			return nil
 		} else {
 			last = e
@@ -442,6 +465,9 @@ func (m *Manager) Healthy(ctx context.Context, s *model.State) error {
 	}
 }
 func (m *Manager) healthyOnce(ctx context.Context, s *model.State) error {
+	return m.healthyActiveOnce(ctx, s, nil)
+}
+func (m *Manager) healthyActiveOnce(ctx context.Context, s *model.State, active map[string]bool) error {
 	if s == nil {
 		return errors.New("nil state")
 	}
@@ -449,23 +475,31 @@ func (m *Manager) healthyOnce(ctx context.Context, s *model.State) error {
 	if e != nil {
 		return e
 	}
-	if !status["vpskit-core"] {
-		return errors.New("vpskit-core is not active; inspect vpskit logs")
+	if active == nil {
+		active = map[string]bool{"vpskit-core": true}
+		if model.NeedsWeb(s) {
+			active["vpskit-web"] = true
+		}
 	}
-	if model.NeedsWeb(s) && !status["vpskit-web"] {
-		return errors.New("vpskit-web is not active; inspect vpskit logs")
+	for _, name := range []string{"vpskit-core", "vpskit-web", "vpskit-renew.timer"} {
+		if want, ok := active[name]; ok && status[name] != want {
+			return fmt.Errorf("%s active=%t, expected %t; inspect vpskit logs", name, status[name], want)
+		}
+	}
+	if !active["vpskit-core"] && !active["vpskit-web"] {
+		return nil
 	}
 	listeners, e := m.listeners(ctx)
 	if e != nil {
 		return e
 	}
-	for _, p := range model.Ports(s, true) {
-		if p.Purpose == "hy2-hop" {
-			continue
-		}
+	for _, p := range model.Listeners(s, true) {
 		expected := "vpskit-core"
-		if p.Purpose == "ws" || p.Purpose == "fallback" {
+		if p.Purpose == "ws" || p.Purpose == "fallback" || p.Purpose == "subscription" {
 			expected = "vpskit-web"
+		}
+		if !active[expected] {
+			continue
 		}
 		found := false
 		for _, l := range listeners {
@@ -478,15 +512,13 @@ func (m *Manager) healthyOnce(ctx context.Context, s *model.State) error {
 			return fmt.Errorf("%s %d (%s) is not listening under a VPSKit service", p.Protocol, p.Number, p.Purpose)
 		}
 	}
-	if hasHop(s) {
+	if active["vpskit-core"] && hasHop(s) {
 		out, e := m.run(ctx, "nft", "list", "table", "inet", "vpskit")
 		if e != nil {
 			return e
 		}
 		h := s.Nodes["hy2"]
-		lo, hi, _ := model.HopRange(h.Hop)
-		text := string(out)
-		if !strings.Contains(text, fmt.Sprintf("udp dport %d-%d", lo, hi)) || !strings.Contains(text, fmt.Sprintf("redirect to :%d", h.Port)) || !strings.Contains(text, "hook prerouting") {
+		if !matchesHopRules(string(out), h) {
 			return errors.New("VPSKit hop table does not match the configured redirect")
 		}
 	}

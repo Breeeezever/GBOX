@@ -28,7 +28,7 @@ func (f *fakeServices) Start(context.Context, *model.State) error {
 	return nil
 }
 func (f *fakeServices) Healthy(context.Context, *model.State) error {
-	if f.fail == "healthy" {
+	if f.fail == "healthy" && f.starts == 1 || f.fail == "persistent-health" {
 		return errors.New("health failed")
 	}
 	return nil

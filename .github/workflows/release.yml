@@ -48,6 +48,7 @@ jobs:
         run: go test -mod=readonly -race -count=1 ./...
       - name: Build and package
         env:
+          GBOX_CHANNEL: stable
           RELEASE_TAG: ${{ github.ref_name }}
         run: sh scripts/release.sh "$RELEASE_TAG"
       - name: Offline installer archive tests

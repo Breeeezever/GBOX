@@ -38,6 +38,22 @@ import (
 // The production private-address reject rule is removed ONLY from the in-memory
 // test configuration so that the HTTP echo at 127.0.0.1 can be reached.
 func TestActualCoreLoopback(t *testing.T) {
+	actualCoreLoopback(t, false, false, false)
+}
+
+// The clients use unmodified exported public ports, forwarded to distinct local
+// listeners. This is a user-space loopback lab, not a provider NAT acceptance.
+func TestActualNATCoreLoopback(t *testing.T) {
+	actualCoreLoopback(t, true, false, false)
+}
+
+func TestActualPrivateCANATCoreLoopback(t *testing.T) { actualCoreLoopback(t, true, true, false) }
+
+// Separate local UDP forwards stand in for nft. This tests both clients with
+// multiple ranges and a working handshake, not kernel rules or timed migration.
+func TestActualMultiRangeCoreLoopback(t *testing.T) { actualCoreLoopback(t, false, false, true) }
+
+func actualCoreLoopback(t *testing.T, nat, privateCA, hop bool) {
 	singbox := localBinary(t, "VPSKIT_SING_BOX")
 	mihomo := os.Getenv("VPSKIT_MIHOMO")
 	if mihomo != "" {
@@ -79,12 +95,37 @@ func TestActualCoreLoopback(t *testing.T) {
 		}
 		s.Nodes[kind].Port = nextPort(network)
 	}
+	if nat {
+		for _, kind := range model.Kinds {
+			network := "tcp"
+			if kind == "hy2" {
+				network = "udp"
+			}
+			n := s.Nodes[kind]
+			n.ExternalPort = nextPort(network)
+			startLoopbackPortForward(t, network, n.ExternalPort, n.Port)
+		}
+	}
+	if hop {
+		a, b := nextPort("udp"), nextPort("udp")
+		if a > b {
+			a, b = b, a
+		}
+		h := s.Nodes["hy2"]
+		h.Hop = fmt.Sprintf("%d-%d,%d-%d", a, a, b, b)
+		h.HopSeconds = 15
+		startLoopbackPortForward(t, "udp", a, h.Port)
+		startLoopbackPortForward(t, "udp", b, h.Port)
+	}
 	s.FallbackPort = nextPort("tcp")
 	s.WSInnerPort = nextPort("tcp")
 	if err := model.Validate(s); err != nil {
 		t.Fatal(err)
 	}
 	caPEM := createLoopbackCertificate(t, p, s.Domain)
+	if privateCA {
+		s.HY2CA = string(caPEM)
+	}
 	caFile := filepath.Join(p.Etc, "test-ca.pem")
 	put(t, caFile, caPEM)
 	raw, err := core.Render(s, p)
@@ -155,8 +196,19 @@ func TestActualCoreLoopback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, kind := range model.Kinds {
-		t.Run("sing-box/"+kind, func(t *testing.T) {
+	scenarios := append([]string{}, model.Kinds...)
+	if hop {
+		scenarios = []string{"hy2"}
+	}
+	if privateCA {
+		scenarios = append(scenarios, "hy2-wrong-ca", "hy2-wrong-name")
+	}
+	for _, scenario := range scenarios {
+		kind := scenario
+		if strings.HasPrefix(kind, "hy2-") {
+			kind = "hy2"
+		}
+		t.Run("sing-box/"+scenario, func(t *testing.T) {
 			config := object(t, exports["sing-box.json"])
 			socksPort := nextPort("tcp")
 			asMap(t, array(t, config["inbounds"])[0])["listen_port"] = socksPort
@@ -165,7 +217,23 @@ func TestActualCoreLoopback(t *testing.T) {
 			for _, v := range array(t, config["outbounds"]) {
 				n := asMap(t, v)
 				if settings, ok := n["tls"].(map[string]any); ok {
-					settings["certificate_path"] = caFile
+					if !privateCA || n["type"] != "hysteria2" {
+						settings["certificate_path"] = caFile
+					}
+				}
+			}
+
+			for _, v := range array(t, config["outbounds"]) {
+				n := asMap(t, v)
+				if n["type"] != "hysteria2" {
+					continue
+				}
+				settings := n["tls"].(map[string]any)
+				if scenario == "hy2-wrong-name" {
+					settings["server_name"] = "wrong.example.invalid"
+				}
+				if scenario == "hy2-wrong-ca" {
+					settings["certificate"] = strings.Split(strings.TrimSpace(string(createLoopbackCertificate(t, model.PathsAt(t.TempDir()), s.Domain))), "\n")
 				}
 			}
 			assertSecure(t, config)
@@ -177,6 +245,21 @@ func TestActualCoreLoopback(t *testing.T) {
 			waitTCP(t, process, address)
 			path := "/" + kind
 			body, err := fetchSOCKS(address, echoPort, path)
+			if scenario != kind {
+				want := "unknown authority"
+				if scenario == "hy2-wrong-name" {
+					want = "certificate is valid for"
+				}
+				// SOCKS failure can arrive just before the core flushes its error log.
+				deadline := time.Now().Add(2 * time.Second)
+				for err != nil && !strings.Contains(process.logs(), want) && time.Now().Before(deadline) {
+					time.Sleep(10 * time.Millisecond)
+				}
+				if err == nil || !strings.Contains(process.logs(), want) {
+					t.Fatalf("expected TLS rejection %q, got %v; %s", want, err, process.logs())
+				}
+				return
+			}
 			if err != nil {
 				t.Fatalf("%s echo through SOCKS: %v; %s", kind, err, process.logs())
 			}
@@ -194,7 +277,11 @@ func TestActualCoreLoopback(t *testing.T) {
 	originalMihomo := filepath.Join(p.Etc, "generated-mihomo.yaml")
 	put(t, originalMihomo, exports["mihomo.yaml"])
 	runCoreCommand(t, mihomo, "-t", "-d", t.TempDir(), "-f", originalMihomo)
-	for _, scenario := range []string{"reality", "ws", "hy2", "hy2-wrong-ca", "hy2-wrong-name"} {
+	mihomoScenarios := []string{"reality", "ws", "hy2", "hy2-wrong-ca", "hy2-wrong-name"}
+	if hop {
+		mihomoScenarios = []string{"hy2"}
+	}
+	for _, scenario := range mihomoScenarios {
 		t.Run("mihomo/"+scenario, func(t *testing.T) {
 			kind := scenario
 			if strings.HasPrefix(kind, "hy2-") {
@@ -222,7 +309,9 @@ func TestActualCoreLoopback(t *testing.T) {
 			for _, value := range array(t, config["proxies"]) {
 				node := asMap(t, value)
 				if node["type"] == "hysteria2" || node["network"] == "ws" {
-					node["fingerprint"] = hex.EncodeToString(caHash[:])
+					if !privateCA || scenario == "hy2-wrong-ca" || node["type"] != "hysteria2" {
+						node["fingerprint"] = hex.EncodeToString(caHash[:])
+					}
 				}
 				if scenario == "hy2-wrong-name" && node["type"] == "hysteria2" {
 					node["sni"] = "wrong.example.invalid"

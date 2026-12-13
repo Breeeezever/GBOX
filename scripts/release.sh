@@ -29,6 +29,20 @@ for item in install.sh README.md CHANGELOG.md TEST-REPORT.md LICENSE THIRD-PARTY
     [ -e "$item" ] || fail "missing release input: $item"
 done
 
+channel=${GBOX_CHANNEL:-preview}
+commit=unknown
+if command -v git >/dev/null 2>&1 && git rev-parse --verify HEAD >/dev/null 2>&1; then
+    commit=$(git rev-parse --verify HEAD)
+    if [ -n "$(git status --porcelain)" ]; then commit=$commit-dirty; fi
+fi
+case "$channel" in
+    preview) ;;
+    stable)
+        [ "$commit" != unknown ] && [ "$commit" = "${GITHUB_SHA:-}" ] && [ "${GITHUB_REF:-}" = "refs/tags/v$version" ] ||
+            fail 'stable packages require a clean tagged release checkout' ;;
+    *) fail 'unknown build channel' ;;
+esac
+ldflags="-X vpskit/internal/updater.channel=$channel -X vpskit/internal/updater.commit=$commit"
 name=GBOX-$version
 archive=$name-linux-amd64-arm64.tar.gz
 stage=$(mktemp -d "${TMPDIR:-/tmp}/gbox-release.XXXXXX")
@@ -38,7 +52,7 @@ bundle=$stage/$name
 mkdir -p "$bundle"
 for arch in amd64 arm64; do
     CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build \
-        -mod=readonly -trimpath -buildvcs=false \
+        -mod=readonly -trimpath -buildvcs=false -ldflags "$ldflags" \
         -o "$bundle/vpskit-linux-$arch" ./cmd/vpskit
 done
 for item in install.sh README.md CHANGELOG.md TEST-REPORT.md LICENSE THIRD-PARTY-NOTICES.md docs evidence third-party; do

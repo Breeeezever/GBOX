@@ -12,6 +12,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,14 +30,17 @@ func Handler(s *model.State, p model.Paths) (http.Handler, error) {
 }
 
 type handler struct {
-	site      http.Handler
-	wsPath    string
-	proxy     *httputil.ReverseProxy
-	transport *http.Transport
+	paths        model.Paths
+	subscription bool
+	cache        subscriptionCache
+	site         http.Handler
+	wsPath       string
+	proxy        *httputil.ReverseProxy
+	transport    *http.Transport
 }
 
 func newHandler(s *model.State, p model.Paths) *handler {
-	h := &handler{site: siteHandler{paths: p}}
+	h := &handler{paths: p, site: siteHandler{paths: p}, subscription: s.Subscription != nil}
 	if n := s.Nodes["ws"]; n != nil && n.Enabled {
 		target := &url.URL{Scheme: "http", Host: net.JoinHostPort("127.0.0.1", strconv.Itoa(s.WSInnerPort))}
 		host := n.Host
@@ -63,11 +67,39 @@ func newHandler(s *model.State, p model.Paths) *handler {
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.subscription && strings.HasPrefix(r.URL.Path, "/sub/") {
+		h.cache.serve(w, r, h.paths)
+		return
+	}
 	if h.proxy != nil && r.URL.Path == h.wsPath && r.URL.EscapedPath() == h.wsPath {
 		h.proxy.ServeHTTP(w, r)
 		return
 	}
 	h.site.ServeHTTP(w, r)
+}
+
+func (h *handler) serveSite(w http.ResponseWriter, r *http.Request) {
+	if h.subscription && strings.HasPrefix(r.URL.Path, "/sub/") {
+		h.cache.serve(w, r, h.paths)
+		return
+	}
+	h.site.ServeHTTP(w, r)
+}
+
+// Restrict the authenticated route to the selected listener. Other TLS sites
+// keep serving their own content and must never serve a dedicated subscription.
+func subscriptionGate(s *model.State, entry string, next http.Handler) http.Handler {
+	if s.Subscription == nil {
+		return next
+	}
+	allowed := model.SubscriptionListener(s) == entry
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/sub/") && !allowed {
+			http.NotFound(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // Serve runs all required HTTPS endpoints. It returns nil on normal context
@@ -131,7 +163,7 @@ func serve(ctx context.Context, s *model.State, p model.Paths, listen listenFunc
 		return nil
 	}
 	if hasSelfTarget(s) {
-		if err := bind("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(s.FallbackPort)), h.site); err != nil {
+		if err := bind("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(s.FallbackPort)), subscriptionGate(s, "fallback", http.HandlerFunc(h.serveSite))); err != nil {
 			return err
 		}
 	}
@@ -140,7 +172,16 @@ func serve(ctx context.Context, s *model.State, p model.Paths, listen listenFunc
 		if s.IPv6 {
 			network, host = "tcp", "::"
 		}
-		if err := bind(network, net.JoinHostPort(host, strconv.Itoa(n.Port)), h); err != nil {
+		if err := bind(network, net.JoinHostPort(host, strconv.Itoa(n.Port)), subscriptionGate(s, "ws", h)); err != nil {
+			return err
+		}
+	}
+	if s.Subscription != nil && s.Subscription.Port > 0 {
+		network, host := "tcp4", "0.0.0.0"
+		if s.IPv6 {
+			network, host = "tcp", "::"
+		}
+		if err := bind(network, net.JoinHostPort(host, strconv.Itoa(s.Subscription.Port)), subscriptionGate(s, "dedicated", http.HandlerFunc(h.serveSite))); err != nil {
 			return err
 		}
 	}
@@ -210,6 +251,18 @@ func webDomains(s *model.State) []string {
 	}
 	if n := s.Nodes["ws"]; n != nil && n.Enabled && (!hasSelfTarget(s) || n.Host != s.Domain) {
 		domains = append(domains, n.Host)
+	}
+	if s.Subscription != nil {
+		domain, _ := model.SubscriptionEndpoint(s)
+		found := false
+		for _, name := range domains {
+			if name == domain {
+				found = true
+			}
+		}
+		if !found {
+			domains = append(domains, domain)
+		}
 	}
 	return domains
 }

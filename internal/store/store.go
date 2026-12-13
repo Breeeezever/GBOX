@@ -16,6 +16,49 @@ import (
 )
 
 func Atomic(path string, data []byte, mode fs.FileMode) error {
+	return atomicWrite(path, mode, func(out *os.File) error { _, err := out.Write(data); return err })
+}
+
+// AtomicCopy copies only a bounded regular file. The existing destination is
+// retained on a read, write, sync or size check failure.
+func AtomicCopy(path, source string, mode fs.FileMode, limit int64) error {
+	return atomicWrite(path, mode, func(out *os.File) error { return copyBounded(out, source, limit) })
+}
+
+func copyBounded(out io.Writer, source string, limit int64) error {
+	if limit < 0 || limit > 256<<20 {
+		return errors.New("invalid managed file limit")
+	}
+	info, err := os.Stat(source)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() > limit {
+		return fmt.Errorf("invalid managed file type or size: %s", source)
+	}
+	f, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	actual, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, actual) || !actual.Mode().IsRegular() || actual.Size() != info.Size() {
+		return fmt.Errorf("source changed before copy: %s", source)
+	}
+	n, err := io.Copy(out, io.LimitReader(f, limit+1))
+	if err != nil {
+		return err
+	}
+	if n > limit || n != info.Size() {
+		return fmt.Errorf("source size changed during copy: %s", source)
+	}
+	return nil
+}
+
+func atomicWrite(path string, mode fs.FileMode, write func(*os.File) error) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
@@ -26,7 +69,7 @@ func Atomic(path string, data []byte, mode fs.FileMode) error {
 	name := f.Name()
 	defer os.Remove(name)
 	if err = f.Chmod(mode); err == nil {
-		_, err = f.Write(data)
+		err = write(f)
 	}
 	if err == nil {
 		err = f.Sync()
@@ -57,7 +100,21 @@ type Entry struct {
 	Mode   uint32 `json:"mode"`
 	SHA256 string `json:"sha256,omitempty"` // absent only in legacy journals
 }
+
+// Empty phase identifies a legacy journal. Such a recovery must assume that
+// services have already been stopped, even if Activating is false.
+type Phase string
+
+const (
+	Prepared       Phase = "prepared"
+	Switching      Phase = "switching"
+	Verifying      Phase = "verifying"
+	RollingBack    Phase = "rolling-back"
+	RecoveryFailed Phase = "recovery-failed"
+)
+
 type Journal struct {
+	Phase      Phase           `json:"phase,omitempty"`
 	OwnerPID   int             `json:"owner_pid,omitempty"`
 	Activating bool            `json:"activating,omitempty"`
 	Version    int             `json:"version"`
@@ -78,28 +135,21 @@ func validRoot(path string) bool {
 	a, e := filepath.Abs(path)
 	return e == nil && filepath.Dir(a) != a && len(a) > 3
 }
-func copyFile(source, dest string, mode fs.FileMode) error {
-	f, e := os.Open(source)
-	if e != nil {
-		return e
+
+// Compute the snapshot digest while streaming the original into staging.
+func snapshotFile(source, dest string) (string, error) {
+	h := sha256.New()
+	out, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return "", err
 	}
-	defer f.Close()
-	out, e := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
-	if e != nil {
-		return e
+	if err = copyBounded(io.MultiWriter(out, h), source, 256<<20); err == nil {
+		err = out.Sync()
 	}
-	n, e := io.Copy(out, io.LimitReader(f, (256<<20)+1))
-	if e == nil && n > 256<<20 {
-		e = fmt.Errorf("managed file grew beyond snapshot limit")
+	if err = errors.Join(err, out.Close()); err != nil {
+		return "", err
 	}
-	if e == nil {
-		e = out.Sync()
-	}
-	ce := out.Close()
-	if e != nil {
-		return e
-	}
-	return ce
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 func collect(roots []string) (map[string]fs.FileInfo, error) {
 	files := map[string]fs.FileInfo{}
@@ -181,18 +231,20 @@ func BeginWithOverrides(dir string, roots []string, active, enabled map[string]b
 			os.RemoveAll(stage)
 		}
 	}()
-	t := &Transaction{Dir: stage, Journal: Journal{Version: 1, Roots: roots, Active: active, Enabled: enabled}}
+	t := &Transaction{Dir: stage, Journal: Journal{Version: 1, Phase: Prepared, Roots: roots, Active: active, Enabled: enabled}}
 	var total int64
-	for path, info := range files {
+	for _, info := range files {
 		total += info.Size()
 		if total > 512<<20 {
 			return nil, fmt.Errorf("transaction snapshot exceeds 512 MiB")
 		}
+	}
+	if e = checkSpace(stage, total); e != nil {
+		return nil, e
+	}
+	for path, info := range files {
 		blob := strconv.Itoa(len(t.Journal.Entries)) + ".bin"
-		if e = copyFile(path, filepath.Join(stage, blob), 0600); e != nil {
-			return nil, e
-		}
-		digest, e := snapshotDigest(filepath.Join(stage, blob))
+		digest, e := snapshotFile(path, filepath.Join(stage, blob))
 		if e != nil {
 			return nil, e
 		}
@@ -376,11 +428,22 @@ func (t *Transaction) Restore() error {
 		}
 	}
 	for path, entry := range before {
-		b, e := os.ReadFile(filepath.Join(t.Dir, entry.Blob))
-		if e != nil {
-			return e
+		mode := fs.FileMode(entry.Mode)
+		if info, ok := now[path]; ok && info.Mode() == mode && entry.SHA256 != "" {
+			if sum, err := snapshotDigest(path); err == nil && sum == entry.SHA256 {
+				continue
+			}
 		}
-		if e = Atomic(path, b, fs.FileMode(entry.Mode)); e != nil {
+		if e = atomicWrite(path, mode, func(out *os.File) error {
+			h := sha256.New()
+			if err := copyBounded(io.MultiWriter(out, h), filepath.Join(t.Dir, entry.Blob), 256<<20); err != nil {
+				return err
+			}
+			if entry.SHA256 != "" && hex.EncodeToString(h.Sum(nil)) != entry.SHA256 {
+				return fmt.Errorf("recovery snapshot changed: %s", path)
+			}
+			return nil
+		}); e != nil {
 			return e
 		}
 	}
@@ -394,7 +457,16 @@ func (t *Transaction) Finish() error {
 	}
 	return t.Clean()
 }
+
+// SetPhase is persisted before any operation which changes service state.
+func (t *Transaction) SetPhase(phase Phase) error {
+	t.Journal.Phase = phase
+	return t.save()
+}
 func (t *Transaction) MarkActivating() error {
+	if t.Journal.Phase == Prepared {
+		t.Journal.Phase = Switching
+	}
 	t.Journal.OwnerPID = os.Getpid()
 	t.Journal.Activating = true
 	return t.save()

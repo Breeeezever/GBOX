@@ -43,6 +43,7 @@ func main() {
 }
 func usage() {
 	fmt.Printf(`VPSKit %s — Go 管理器 / 独立 sing-box
+  vpskit [menu]                          进入交互菜单
   vpskit init --out node.json [--server IP --domain DOMAIN --ws-domain DOMAIN]
   vpskit validate --config node.json
   vpskit render --config node.json --out ./review
@@ -194,7 +195,7 @@ func manager() (*platform.Manager, *app.Engine, error) {
 	for name := range files {
 		extra = append(extra, name)
 	}
-	egn := &app.Engine{Paths: paths, Services: m, ExtraRoots: extra, Reload: m.Reload, Enabled: m.Enabled, RestoreEnabled: m.RestoreEnabled, RestoreActive: m.RestoreActive}
+	egn := &app.Engine{Paths: paths, Services: m, ExtraRoots: extra, Reload: m.Reload, Enabled: m.Enabled, RestoreEnabled: m.RestoreEnabled, RestoreActive: m.RestorePrepared}
 	return m, egn, nil
 }
 func committed() (*model.State, error) {
@@ -261,6 +262,11 @@ func run(ctx context.Context, args []string) (err error) {
 	args = args[1:]
 	var nodeChange *nodeOptions
 	switch cmd {
+	case "menu":
+		if len(args) != 0 {
+			return errors.New("menu takes no arguments")
+		}
+		return menu(ctx)
 	case "cf":
 		if len(args) > 0 && args[0] == "check" {
 			return cloudflareCommand(ctx, args)
@@ -313,6 +319,10 @@ func run(ctx context.Context, args []string) (err error) {
 		return nil
 	case "render":
 		return render(args)
+	case "install", "apply", "configure", "status", "logs", "doctor", "export", "backup", "restore", "renew", "rotate", "upgrade", "uninstall", "bbr", "recover", "recover-boot", "hop-clear", "hop-apply", "serve", "service-needed":
+		// Valid installed commands continue below.
+	default:
+		return fmt.Errorf("未知命令 %s", cmd)
 	}
 	switch cmd {
 	case "configure", "status", "doctor", "logs", "renew", "recover", "recover-boot", "hop-clear", "serve":
@@ -387,7 +397,7 @@ func run(ctx context.Context, args []string) (err error) {
 	if cmd == "recover" {
 		return engine.Recover(ctx)
 	}
-	if e = engine.Recover(ctx); e != nil {
+	if e = pendingPolicy(engine.JournalDir(), cmd, args, os.Stderr); e != nil {
 		return e
 	}
 	switch cmd {
@@ -464,12 +474,6 @@ func run(ctx context.Context, args []string) (err error) {
 			options.Prepare = func(context.Context) error { return cert.SaveCloudflareToken(paths, token) }
 		}
 		return activate(ctx, m, engine, s, installCore, "", "", chain, key, options)
-	case "hop-apply":
-		s, e := committed()
-		if e != nil {
-			return e
-		}
-		return m.Hop(ctx, s)
 	case "hop-clear":
 		return m.ClearHop(ctx)
 	case "status":
@@ -679,11 +683,7 @@ func replaceCore(ctx context.Context, version, source string) error {
 	}
 	defer os.Remove(candidate)
 	if source != "" {
-		b, e := readSource(source, 256<<20)
-		if e != nil {
-			return e
-		}
-		if e = store.Atomic(candidate, b, 0755); e != nil {
+		if e := store.AtomicCopy(candidate, source, 0755, 256<<20); e != nil {
 			return e
 		}
 	} else {
@@ -849,11 +849,7 @@ func installManager(source, destination string) error {
 	if dst, err := os.Stat(destination); err == nil && os.SameFile(src, dst) {
 		return nil
 	}
-	b, err := readSource(source, 128<<20)
-	if err != nil {
-		return err
-	}
-	return store.Atomic(destination, b, 0755)
+	return store.AtomicCopy(destination, source, 0755, 128<<20)
 }
 func probeTargets(ctx context.Context, s *model.State) error {
 	for _, kind := range []string{"reality", "anytls"} {

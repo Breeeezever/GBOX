@@ -60,7 +60,45 @@ func subscriptionWizard(s *model.State) error {
 	return err
 }
 
+// An omitted flag preserves the current value. Zero always means an explicit
+// switch to sharing or inheritance, including on NAT hosts.
+func subscriptionMenuFlags(s *model.State) []string {
+	if sub := s.Subscription; sub != nil {
+		subscriptionStatus(s)
+		fmt.Printf("本机端口 %d，公网映射端口 %d。回车保留当前值。\n", sub.Port, sub.ExternalPort)
+	}
+	var args []string
+	for _, item := range [][2]string{
+		{"domain", "订阅域名（留空不变，输入 - 恢复默认）"},
+		{"port", "订阅本机端口（留空不变，0 共用 REALITY/WS）"},
+		{"external-port", "公网映射端口（留空不变，0 跟随）"},
+		{"interval-hours", "建议刷新间隔（1–168 小时，留空不变）"},
+	} {
+		if v := ask(item[1], ""); v != "" {
+			if item[0] == "domain" && v == "-" {
+				v = ""
+			}
+			args = append(args, "--"+item[0]+"="+v)
+		}
+	}
+	return args
+}
+func confirmEndpoint(before, after *model.State) bool {
+	if before.Subscription == nil {
+		return true
+	}
+	a, p := model.SubscriptionEndpoint(before)
+	b, q := model.SubscriptionEndpoint(after)
+	if a == b && p == q {
+		return true
+	}
+	fmt.Printf("订阅入口将变更 %s:%d → %s:%d\n", a, p, b, q)
+	return yes("旧地址可能失效，确认切换", false)
+}
 func subscriptionCommand(ctx context.Context, args []string) error {
+	return runSubscription(ctx, args, nil)
+}
+func runSubscription(ctx context.Context, args []string, confirm func(*model.State, *model.State) bool) error {
 	f := fs("subscription")
 	domain := f.String("domain", "", "")
 	port := f.Int("port", -1, "")
@@ -150,6 +188,9 @@ func subscriptionCommand(ctx context.Context, args []string) error {
 	}
 	if reflect.DeepEqual(s, candidate) {
 		subscriptionStatus(s)
+		return nil
+	}
+	if confirm != nil && !confirm(s, candidate) {
 		return nil
 	}
 	m, engine, err := manager()

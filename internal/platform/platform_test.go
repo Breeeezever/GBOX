@@ -995,3 +995,29 @@ func TestStaticBootDependenciesUseLockSafePostRecoveryGuards(t *testing.T) {
 		})
 	}
 }
+
+func TestHealthChecksOnlyPreviouslyRunningServices(t *testing.T) {
+	m, f := testManager(t, "systemd")
+	s := testState(t)
+	healthyRunner(t, m, f, s, false)
+	normal := f.fn
+	for _, want := range []string{"vpskit-core", "vpskit-web", ""} {
+		active := map[string]bool{"vpskit-core": want == "vpskit-core", "vpskit-web": want == "vpskit-web"}
+		f.fn = func(name string, args []string) ([]byte, error) {
+			if name == "systemctl" && args[0] == "is-active" && args[1] != want+".service" {
+				return []byte("inactive"), errors.New("stopped")
+			}
+			if name == "ss" && want == "" {
+				t.Fatal("queried sockets for stopped services")
+			}
+			return normal(name, args)
+		}
+		if err := m.healthyActiveOnce(context.Background(), s, active); err != nil {
+			t.Fatal(want, err)
+		}
+		active["vpskit-core"] = !active["vpskit-core"]
+		if err := m.healthyActiveOnce(context.Background(), s, active); err == nil {
+			t.Fatal("ignored active set mismatch")
+		}
+	}
+}

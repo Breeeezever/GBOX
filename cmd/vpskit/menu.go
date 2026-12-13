@@ -257,14 +257,16 @@ GBOX %s  ·  VPSKit
 			action := ask("订阅 status/show/enable/rotate/disable", "status")
 			args = append(args, action)
 			if action == "enable" {
-				if domain := ask("订阅域名（留空共用现有域名）", ""); domain != "" {
-					args = append(args, "--domain", domain)
+				current, err := readView("", true)
+				if err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					continue
 				}
-				args = append(args, "--port", ask("订阅本机端口（0 共用 REALITY/WS）", "0"))
-				args = append(args, "--external-port", ask("公网映射端口（0 跟随）", "0"))
-				if v := ask("建议刷新间隔（1–168 小时，留空不变）", ""); v != "" {
-					args = append(args, "--interval-hours", v)
+				flags := subscriptionMenuFlags(current)
+				if err := runSubscription(ctx, append([]string{action}, flags...), confirmEndpoint); err != nil {
+					fmt.Fprintln(os.Stderr, err)
 				}
+				continue
 			}
 			if (action == "disable" || action == "rotate") && !yes("旧订阅地址将失效，继续操作", false) {
 				continue
@@ -343,7 +345,11 @@ GBOX %s  ·  VPSKit
 		case "upgrade":
 			args = append(args, ask("目标 sing-box 稳定版本", model.CoreVersion))
 		case "rotate":
-			args = append(args, ask("轮换 reality/anytls/ws/hy2/all", "all"))
+			kind := ask("轮换 reality/anytls/ws/hy2/all", "")
+			if kind == "" || !yes("轮换 "+kind+" 的凭据，相关客户端需要重新导入，确认继续", false) {
+				continue
+			}
+			args = append(args, kind)
 		case "uninstall":
 			if !yes("卸载 VPSKit 服务与程序", false) {
 				continue

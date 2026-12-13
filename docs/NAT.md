@@ -1,6 +1,6 @@
-# NAT 端口配置（开发分支）
+# NAT 端口配置与升级验收
 
-适用于服务商将公网端口转发到容器或 VPS 的场景。以下能力尚未包含在 v0.2.4 发行包中，须使用包含本次改动的源码构建。程序只配置本机服务和客户端导出；映射规则须先在服务商面板创建。
+适用于服务商将公网端口转发到容器或 VPS 的场景。v0.2.4 用户请先按[升级手册](OPERATIONS.md)更新管理器。程序只配置本机服务和客户端导出；映射规则须先在服务商面板创建。
 
 ## 两种端口
 
@@ -30,7 +30,7 @@ SSH 由操作员维护，GBOX 不管理其配置或映射。服务商同时映�
 资源较少时可先只用 VLESS REALITY + AnyTLS REALITY，并为两个节点选择已验证可用的外部 REALITY 目标。该组合无需本机证书或 web 服务；实际内存、PID、磁盘余量仍须在目标环境测量。
 
 ~~~sh
-# 使用含本次改动的管理器；target.example.net 须换成实际通过 TLS1.3/h2 探测的目标
+# 将 target.example.net 换成实际通过 TLS 1.3/h2 探测的目标
 vpskit init --out base.json --server 203.0.113.10 \
   --only reality,anytls --external-sni target.example.net
 vpskit node reality --port 443 --external-port 24430 \
@@ -58,6 +58,14 @@ vpskit node reality --external-port 0 --dry-run
 - HY2 固定 UDP 端口可独立映射；必须有 UDP 转发。异端口 `external_port` 与 `hop` 不能同时启用。保持同端口的跳跃范围须由服务商逐端口原样转发到相同本机端口，且容器有 nftables 能力。只开放一个入口不能代表整个范围可用。
 - WS CDN 只支持监听端口和公网入口一致的现有模式；CDN 源站端口覆盖规则未由本项目管理。`28443 → 8443` 的 WS 示例使用直连，须将 `cdn` 设为 `false`，并准备覆盖 WS 域名的有效证书。
 - 公网入口与本机端口分别检查冲突；REALITY 目标若解析到自身公网入口或本机接口监听会被拒绝。共享 NAT IP 上未映射到本机的端口不因数字恰好等于本机端口而被误判为回环。
+
+## 已有 NAT 实例的升级验收
+
+1. **记录基线**。在外部设备保留原客户端。逐个选择已启用的节点，检查 HTTPS 请求和出口地址。已开启订阅时，记录原链接的响应状态、刷新周期和节点数，避免将链接写入公开日志。
+2. **备份与预览**。在服务器执行 `vpskit doctor` 并创建加密备份。核验发行包后，在解压目录执行 `sh ./install.sh update local`。只升级管理器时，预览中的核心版本应保持不变。
+3. **切换服务**。保留 SSH 会话，在可短暂中断连接的时段执行 `sh ./install.sh update local --yes`。等待服务恢复后执行 `vpskit version --json` 和 `vpskit doctor`。正式包的 `channel` 应为 `stable`，`commit` 应与发布标签一致。
+4. **核对状态**。用 `vpskit status --json` 确认 `transaction_pending=false`、`editable_state=applied`。将 `listeners` 中的协议、本机端口和公网端口逐项与服务商面板比对。小内存容器还应比较升级前后的 OOM 终止计数。
+5. **复测公网**。使用原客户端和原订阅链接重复第一步。TCP 和 UDP 分别测试。若只有一项失败，先核对该协议的映射、客户端端口和服务状态，保留备份及现场日志。
 
 ## 验证边界
 

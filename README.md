@@ -2,7 +2,7 @@
 
 GBOX 是面向个人 Linux VPS 的 sing-box 部署管理器。使用 `vpskit` 命令管理节点、证书、订阅和更新。保留已有的 `/etc/vpskit` 配置、服务名和备份格式。
 
-**0.4.1 候选版**支持识别同版本构建、按变更范围更新订阅与导出，并降低核心导入和回滚时的内存占用。保留分组件更新、多段 HY2、域名与 CA 检查、受限 Cloudflare 授权和 HTTPS 订阅。新建配置使用 sing-box 1.14.9，已有 1.14.7 配置可继续使用。旧版 `v0.2.4` 的安装包不含本页新增命令。
+[**GBOX v0.4.1**](https://github.com/Breeeezever/GBOX/releases/tag/v0.4.1) 支持 NAT 端口映射、HTTPS 订阅和分组件更新。`vpskit status` 可查看服务、证书、端口和容器资源。新建配置默认使用 sing-box 1.14.9，已有 1.14.7 配置仍可使用。
 
 [运维和升级手册](docs/OPERATIONS.md) · [订阅](docs/SUBSCRIPTIONS.md) · [Cloudflare](docs/CLOUDFLARE.md) · [验证范围](TEST-REPORT.md) · [更新记录](CHANGELOG.md)
 
@@ -21,7 +21,7 @@ GBOX 是面向个人 Linux VPS 的 sing-box 部署管理器。使用 `vpskit` �
 - VLESS + REALITY + Vision、AnyTLS + REALITY、VLESS WebSocket + TLS，以及 Hysteria2。
 - REALITY 可使用自己的 TLS 站点或外部 TLS 目标；reality、anytls 节点可分别覆盖目标与客户端指纹。
 - WS 可选 Cloudflare CDN；HY2 可选 UDP 跳跃、salamander 混淆。IPv6 默认关闭。
-- 开发分支支持 NAT 独立公网端口：本机监听、客户端导出及两侧冲突检查分别处理，配置与限制见 [docs/NAT.md](docs/NAT.md)。
+- 支持 NAT 独立公网端口：本机监听、客户端导出及两侧冲突检查分别处理，配置与限制见 [docs/NAT.md](docs/NAT.md)。
 - 三协议 NAT 的域名 DNS01、私有 CA 及证书模式切换见 [docs/THREE-PROTOCOL.md](docs/THREE-PROTOCOL.md)；HY2 证书域名可以与客户端连接 IP 分开。
 - 生成 sing-box 完整客户端配置、独立 outbounds、Mihomo YAML 和可分享 URI。AnyTLS + REALITY 仅提供 sing-box JSON，不向 Mihomo 或 URI 输出不兼容条目。
 - 交互配置、应用与恢复事务、显式核心升级、凭据轮换、加密备份与新机恢复、续期调度和 BBR 控制。
@@ -88,14 +88,14 @@ curl -fsSL https://raw.githubusercontent.com/Breeeezever/GBOX/main/bootstrap.sh 
 sh gbox-install.sh
 ~~~
 
-bootstrap.sh 从本仓库稳定 Release 下载管理器发行包、检查 SHA256，随后交给本地 install.sh。默认使用最新稳定 Release；可通过 GBOX_VERSION=0.2.4 sh gbox-install.sh 固定版本。安装参数会传给管理器，例如 sh gbox-install.sh install --config node.json --token-file /root/cloudflare-token。没有 Release、下载失败或校验不符时停止。需要 curl、GNU tar、系统 CA 及基本 Shell 工具；Alpine 需预先执行 apk add tar，BusyBox tar 不支持此下载入口。脚本不会自动安装系统软件。
+bootstrap.sh 从本仓库稳定 Release 下载管理器发行包、检查 SHA256，随后交给本地 install.sh。默认使用最新稳定 Release；可通过 `GBOX_VERSION=0.4.1 sh gbox-install.sh` 固定版本。安装参数会传给管理器，例如 sh gbox-install.sh install --config node.json --token-file /root/cloudflare-token。没有 Release、下载失败或校验不符时停止。需要 curl、GNU tar、系统 CA 及基本 Shell 工具；Alpine 需预先执行 apk add tar，BusyBox tar 不支持此下载入口。脚本不会自动安装系统软件。
 
-也可从 Releases 手动下载管理器包和同版本 SHA256SUMS，在仅可信管理员可写的目录校验并解压。下例使用已发布的 0.2.4，试用新功能请换成实际的 0.4.1 构建包。
+也可从 [v0.4.1](https://github.com/Breeeezever/GBOX/releases/tag/v0.4.1) 下载管理器包和同版本 `SHA256SUMS`。在仅可信管理员可写的目录校验并解压。以下命令用于新装。已有部署先备份，按[升级手册](docs/OPERATIONS.md)运行 `sh ./install.sh update local` 预览。
 
 ~~~sh
 sha256sum -c SHA256SUMS
-tar -xzf GBOX-0.2.4-linux-amd64-arm64.tar.gz
-cd GBOX-0.2.4
+tar -xzf GBOX-0.4.1-linux-amd64-arm64.tar.gz
+cd GBOX-0.4.1
 sh ./install.sh
 ~~~
 

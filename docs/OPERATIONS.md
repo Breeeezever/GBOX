@@ -11,9 +11,9 @@
 - **证书**。`renewal_due` 表示进入 30 天续期窗口。Cloudflare 模式会检查 systemd 定时器或 OpenRC 每日任务及 crond。调度正常不能证明上次续期成功。文件模式需手工更新。
 - **授权**。`cloudflare_file=present` 只说明本地文件的类型、大小与权限检查通过。需要联网核实授权时，单独运行 `vpskit cf check`。面板不展示订阅令牌和节点凭据。输出包含域名与端口，公开前请脱敏。
 
-## 从 0.2.4 升级
+## 从 0.2.4 或候选版升级
 
-旧管理器没有 `update` 子命令。使用已核验、解压后的 **0.4.1 发行目录**，在目标机器上执行以下命令。预览只读取版本与现有配置。
+v0.2.4 没有 `update` 子命令。无论当前运行的是旧版还是候选版，都可在目标机器上核验并解压发行包，进入 **0.4.1 发行目录**执行以下命令。预览只读取版本与现有配置。
 
 ```sh
 vpskit backup /root/gbox-before-041.backup
@@ -25,7 +25,7 @@ vpskit doctor
 
 `local` 用发行包里的管理器更新自身及服务定义，保留核心版本。要同时升级核心，可在同一次操作中追加 `--core-version 1.14.9`。若已单独校验了核心二进制，还可以指定 `--core-file /root/sing-box`。程序会以 root 执行该文件检查版本，只应使用可信来源。DNS、证书和外部目标检查仍可能需要网络。
 
-如果从源码构建，在仓库根目录运行 `sh scripts/release.sh v0.4.1`，从 `dist/` 取得安装包。GitHub 上的 `bootstrap.sh` 只读取已发布版本。发布前请用本地包测试。
+如果从源码构建，在仓库根目录运行 `sh scripts/release.sh v0.4.1`，从 `dist/` 取得安装包。GitHub 上的 `bootstrap.sh` 只读取已发布版本。要安装 `stable` 构建，请选用 GitHub Release 中的双架构安装包。
 
 ## 识别管理器构建
 

@@ -1,13 +1,13 @@
-# GBOX 0.3.0 运维手册
+# GBOX 0.4.0 运维手册
 
 已有部署先运行 `vpskit version`，检查 `vpskit status` 是否提示未提交的编辑。保留可用的 SSH 会话，创建加密备份，并将备份保存在另一台可信设备上。备份默认排除 Cloudflare Token。恢复前另行准备受限授权。
 
 ## 从 0.2.4 升级
 
-旧管理器没有 `update` 子命令。使用已核验、解压后的 **0.3.0 发行目录**，在目标机器上执行以下命令。预览只读取版本与现有配置。
+旧管理器没有 `update` 子命令。使用已核验、解压后的 **0.4.0 发行目录**，在目标机器上执行以下命令。预览只读取版本与现有配置。
 
 ```sh
-vpskit backup /root/gbox-before-030.backup
+vpskit backup /root/gbox-before-040.backup
 sh ./install.sh update local
 sh ./install.sh update local --yes
 vpskit version
@@ -16,7 +16,15 @@ vpskit doctor
 
 `local` 用发行包里的管理器更新自身及服务定义，保留核心版本。要同时升级核心，可在同一次操作中追加 `--core-version 1.14.9`。若已单独校验了核心二进制，还可以指定 `--core-file /root/sing-box`。程序会以 root 执行该文件检查版本，只应使用可信来源。DNS、证书和外部目标检查仍可能需要网络。
 
-如果从源码构建，在仓库根目录运行 `sh scripts/release.sh v0.3.0`，从 `dist/` 取得安装包。GitHub 上的 `bootstrap.sh` 只读取已发布版本。发布前请用本地包测试。
+如果从源码构建，在仓库根目录运行 `sh scripts/release.sh v0.4.0`，从 `dist/` 取得安装包。GitHub 上的 `bootstrap.sh` 只读取已发布版本。发布前请用本地包测试。
+
+## 识别管理器构建
+
+运行 `vpskit version --json` 查看构建渠道、Git 提交、架构和测试用的核心版本。已部署的核心版本见 `vpskit status`。普通源码构建默认是 `preview`，未嵌入提交时显示 `unknown`。旧版管理器在更新预览中标为 `legacy`。
+
+- 线上只读取稳定发行版。若本地版本高于稳定版，保留现有管理器。若版本相同，预览版和旧构建可切换到稳定版。远端构建提交在下载和校验完成前显示 `pending`。
+- 同版本稳定版默认跳过。需要重新安装当前版本时，先运行 `vpskit update manager --reinstall`，核对版本后再加 `--yes`。这个选项只重装管理器，不允许降级。安装本地包时，构建信息相同会继续比对文件，同内容可跳过。
+- `node`、`domain set` 和 `subscription` 的 `--dry-run` 返回 JSON。`plan.scope` 的取值为 `unchanged`、`subscription`、`exports` 或 `activate`。查看 `restart_services`、`refresh_exports` 与 `check_certificate` 即可判断影响。单独执行 `apply` 和导入证书文件仍会完整激活。
 
 ## 更新管理器和核心
 
@@ -28,7 +36,7 @@ vpskit doctor
 | 整体 | `vpskit update all` | 同一次应用中更新两个组件 |
 | Linux 内核 | `vpskit kernel update` | 发行版已安装的内核系列，独立操作 |
 
-除 `check` 外，追加 `--yes` 才会执行更新。菜单 17 会先显示目标版本。也可指定 `--manager-version 0.3.0` 或 `--core-version 1.14.9` 固定版本。`update` 拒绝降级。旧命令 `upgrade VERSION` 保留为显式切换核心版本的入口，执行前应自行确认目标版本。
+除 `check` 外，追加 `--yes` 才会执行更新。菜单 17 会先显示目标版本。也可指定 `--manager-version 0.4.0` 或 `--core-version 1.14.9` 固定版本。`update` 拒绝降级。旧命令 `upgrade VERSION` 保留为显式切换核心版本的入口，执行前应自行确认目标版本。
 
 - **校验和激活**。管理器只从 GBOX 和 SagerNet/sing-box 的官方发行包获取对应架构二进制，核对标签、资产地址、长度和 GitHub 提供的 SHA-256。网络限流、缺少摘要或校验失败会停止。摘要和文件来自同一发布渠道，不能独立验证发行人身份。
 - **失败处理**。应用事务覆盖管理器、核心、服务定义、配置、导出和证书。下载新管理器时先启动经过核验的候选程序，由它运行 `update local`。候选服务端和客户端配置均须通过核心检查，服务启动并通过健康检查后提交。发现未完成的事务时执行 `vpskit recover`，再运行 `vpskit status` 和 `vpskit doctor`。保留失败现场，勿手工删除事务目录。

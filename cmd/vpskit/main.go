@@ -26,6 +26,7 @@ import (
 	"vpskit/internal/planner"
 	"vpskit/internal/platform"
 	"vpskit/internal/store"
+	"vpskit/internal/updater"
 	"vpskit/internal/web"
 )
 
@@ -66,6 +67,7 @@ func usage() {
   vpskit cert status | cert check --config FILE --chain-file FILE --key-file FILE [--system-trust]
   vpskit update check|core|manager|all [--manager-version X.Y.Z --core-version 1.X.Y] [--yes]
   vpskit update local [--core-version 1.X.Y --core-file FILE] [--yes]
+  vpskit update manager|all|local --reinstall [--yes]    重装管理器
   vpskit kernel status|update [--yes]    仅升级发行版已有内核包，不重启
   vpskit backup FILE [--password-file FILE] [--include-token]
   vpskit restore FILE --server IP [--password-file FILE] [--token-file FILE]
@@ -74,7 +76,7 @@ func usage() {
   vpskit bbr on|off|status
   vpskit recover                     恢复中断的配置事务
   vpskit uninstall --yes [--purge]    默认保留配置；purge 删除凭据和网站
-  vpskit version
+  vpskit version [--json]
 `, model.Version)
 }
 
@@ -294,10 +296,18 @@ func run(ctx context.Context, args []string) (err error) {
 		usage()
 		return nil
 	case "version", "--version":
-		if len(args) != 0 {
-			return errors.New("version takes no arguments")
+		b := updater.Current()
+		if len(args) == 1 && args[0] == "--json" {
+			return printView(struct {
+				updater.Build
+				Platform   string `json:"platform"`
+				TestedCore string `json:"tested_core"`
+			}{b, runtime.GOOS + "/" + runtime.GOARCH, model.CoreVersion})
 		}
-		fmt.Printf("vpskit %s (%s/%s), tested sing-box %s\n", model.Version, runtime.GOOS, runtime.GOARCH, model.CoreVersion)
+		if len(args) != 0 {
+			return errors.New("version [--json]")
+		}
+		fmt.Print(b.Text())
 		return nil
 	case "init":
 		return initConfig(args)
@@ -410,21 +420,20 @@ func run(ctx context.Context, args []string) (err error) {
 		if er != nil {
 			return er
 		}
-		if er = previewNode(os.Stdout, base, candidate, nodeChange.kind); er != nil {
+		plan := planner.Preview(base, candidate, nodeChange.token != "" || nodeChange.chain != "" || nodeChange.key != "")
+		if er = writeNodePreview(os.Stdout, base, candidate, nodeChange.kind, plan); er != nil {
 			return er
 		}
-		if nodeChange.token == "" && nodeChange.chain == "" && nodeChange.key == "" {
-			switch planner.Plan(base, candidate) {
-			case planner.Unchanged:
-				fmt.Println("配置未改变，无需重启。")
-				return nil
-			case planner.Exports:
-				if er = engine.ApplyLight(ctx, base, candidate); er != nil {
-					return er
-				}
-				fmt.Println("客户端导出已更新，服务未重启。")
-				return nil
+		switch plan.Scope {
+		case planner.Unchanged:
+			fmt.Println("配置未改变，无需重启。")
+			return nil
+		case planner.Exports:
+			if er = engine.ApplyLight(ctx, base, candidate); er != nil {
+				return er
 			}
+			fmt.Println("客户端导出已更新，服务未重启。")
+			return nil
 		}
 		return activate(ctx, m, engine, candidate, false, nodeChange.token, "", nodeChange.chain, nodeChange.key, app.Options{})
 	case "install", "apply":

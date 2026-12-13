@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"vpskit/internal/app"
 	"vpskit/internal/cert"
 	"vpskit/internal/model"
+	"vpskit/internal/planner"
 )
 
 func printView(v any) error {
@@ -206,7 +206,8 @@ func domainCommand(ctx context.Context, args []string) error {
 	if err = model.Validate(s); err != nil {
 		return err
 	}
-	if err = printView(map[string]any{"before": domainView(base), "after": domainView(s), "email_changed": base.Email != s.Email, "ca_changed": base.HY2CA != s.HY2CA}); err != nil {
+	plan := planner.Preview(base, s, *token != "" || *chain != "")
+	if err = printView(map[string]any{"plan": plan, "before": domainView(base), "after": domainView(s), "email_changed": base.Email != s.Email, "ca_changed": base.HY2CA != s.HY2CA}); err != nil {
 		return err
 	}
 	if *dry {
@@ -219,7 +220,7 @@ func domainCommand(ctx context.Context, args []string) error {
 		}
 		return writeNew(*out, b)
 	}
-	if reflect.DeepEqual(s, base) && *token == "" && *chain == "" {
+	if plan.Scope == planner.Unchanged {
 		return nil
 	}
 	m, engine, err := manager()

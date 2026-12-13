@@ -20,4 +20,6 @@ GitHub CI 的结果应以对应提交的 Actions 为准。历史核心实验及�
 
 bootstrap.sh 默认跟随本仓库稳定 Release，也可通过 GBOX_VERSION 固定版本。只推送源码不会自动生成发行包；首次 Release 发布前，安装入口会明确报错。
 
-管理器更新通过新 GBOX 发行包的 configure/install 事务完成。vpskit upgrade VERSION 仅更新 sing-box 核心。暂未实现管理器后台自动升级。
+本地构建的发行包默认标为 `preview`。Release 工作流在匹配版本标签、提交和干净工作树时嵌入 `stable` 及完整 Git 提交。可用 `vpskit version --json` 核对身份。
+
+管理器可通过 `vpskit update manager` 或在解压后的目录中执行 `sh ./install.sh update local` 预览更新。追加 `--yes` 执行。vpskit upgrade VERSION 仅更新 sing-box 核心。暂未实现管理器后台自动升级。

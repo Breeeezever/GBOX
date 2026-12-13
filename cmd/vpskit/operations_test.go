@@ -15,6 +15,7 @@ import (
 	"vpskit/internal/core"
 	"vpskit/internal/model"
 	"vpskit/internal/store"
+	"vpskit/internal/updater"
 )
 
 func TestUpdatePlansAndLocalMigration(t *testing.T) {
@@ -33,13 +34,14 @@ func TestUpdatePlansAndLocalMigration(t *testing.T) {
 			t.Fatal(tc, err)
 		}
 		count := 0
-		m, c, err := o.plan(ctx, "0.2.4", "1.14.9", func(_ context.Context, repo string) (string, error) {
+		plan, err := o.Resolve(ctx, updater.Build{Version: "0.2.4", Channel: updater.Legacy}, "1.14.9", updater.Current(), func(_ context.Context, repo string) (string, error) {
 			count++
 			if repo == core.GBOX {
 				return "0.3.1", nil
 			}
 			return "1.14.10", nil
 		})
+		m, c := plan.Manager.Version, plan.Core
 		if err != nil || m != tc.m || c != tc.c || count != tc.calls {
 			t.Fatal(tc, m, c, count, err)
 		}
@@ -48,7 +50,7 @@ func TestUpdatePlansAndLocalMigration(t *testing.T) {
 	if err != nil || !o.yes {
 		t.Fatal(err)
 	}
-	if _, _, err = o.plan(ctx, "0.3.0", "1.14.9", nil); err == nil {
+	if _, err = o.Resolve(ctx, updater.Build{Version: "0.3.0"}, "1.14.9", updater.Current(), nil); err == nil {
 		t.Fatal("accepted downgrade")
 	}
 }

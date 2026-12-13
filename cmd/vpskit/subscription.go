@@ -4,7 +4,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"reflect"
 	"strconv"
 
 	"vpskit/internal/app"
@@ -96,6 +95,13 @@ func confirmEndpoint(before, after *model.State) bool {
 	fmt.Printf("订阅入口将变更 %s:%d → %s:%d\n", a, p, b, q)
 	return yes("旧地址可能失效，确认切换", false)
 }
+func subscriptionView(s *model.State) map[string]any {
+	if s.Subscription == nil {
+		return map[string]any{"enabled": false}
+	}
+	host, port := model.SubscriptionEndpoint(s)
+	return map[string]any{"enabled": true, "domain": host, "port": s.Subscription.Port, "client_port": port, "listener": model.SubscriptionListener(s), "interval_hours": s.Subscription.RefreshHours()}
+}
 func subscriptionCommand(ctx context.Context, args []string) error {
 	return runSubscription(ctx, args, nil)
 }
@@ -176,10 +182,15 @@ func runSubscription(ctx context.Context, args []string, confirm func(*model.Sta
 	if err = model.Validate(candidate); err != nil {
 		return err
 	}
-	if *dry {
-		fmt.Println("变更范围", planner.Plan(s, candidate))
-		subscriptionStatus(candidate)
-		return nil
+	plan := planner.Preview(s, candidate, false)
+	if *dry || confirm != nil {
+		rotated := s.Subscription != nil && candidate.Subscription != nil && s.Subscription.Token != candidate.Subscription.Token
+		if err := printView(map[string]any{"plan": plan, "before": subscriptionView(s), "after": subscriptionView(candidate), "link_rotated": rotated}); err != nil {
+			return err
+		}
+		if *dry {
+			return nil
+		}
 	}
 	if *out != "" {
 		data, err := model.Encode(candidate)
@@ -188,7 +199,7 @@ func runSubscription(ctx context.Context, args []string, confirm func(*model.Sta
 		}
 		return writeNew(*out, data)
 	}
-	if reflect.DeepEqual(s, candidate) {
+	if plan.Scope == planner.Unchanged {
 		subscriptionStatus(s)
 		return nil
 	}
@@ -199,7 +210,7 @@ func runSubscription(ctx context.Context, args []string, confirm func(*model.Sta
 	if err != nil {
 		return err
 	}
-	if planner.Plan(s, candidate) == planner.Subscription {
+	if plan.Scope == planner.Subscription {
 		if err = engine.ApplyLight(ctx, s, candidate); err != nil {
 			return err
 		}

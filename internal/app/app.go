@@ -69,16 +69,17 @@ func (e *Engine) rollback(ctx context.Context, t *store.Transaction, touched boo
 	if er := t.ValidateSnapshot(); er != nil {
 		return er
 	}
+	cleaning := false
 	if touched {
-		t.Journal.Phase = store.RollingBack
+		if er := t.StartRollback(); er != nil {
+			return er
+		}
 		defer func() {
-			if err != nil && t.Journal.Phase == store.RollingBack {
-				t.Journal.Phase = store.RecoveryFailed
-				err = errors.Join(err, t.ClearActivating())
+			if err != nil && !cleaning {
+				err = errors.Join(err, t.FailRollback())
 			}
 		}()
-	}
-	if er := t.ClearActivating(); er != nil {
+	} else if er := t.ClearActivating(); er != nil {
 		return er
 	}
 	if touched {
@@ -142,7 +143,7 @@ func (e *Engine) rollback(ctx context.Context, t *store.Transaction, touched boo
 	}
 	if len(errs) == 0 {
 		// A cleanup failure must not recreate a partially removed journal.
-		t.Journal.Phase = ""
+		cleaning = true
 		return t.Clean()
 	}
 	return errors.Join(errs...)

@@ -190,6 +190,10 @@ func TestRecoverInterruptedTransactionUsesAppliedState(t *testing.T) {
 	if err := transaction.Override(p.State(), data, 0600); err != nil {
 		t.Fatal(err)
 	}
+	// The first live configuration write occurs only after persisting Switching.
+	if err := transaction.SetPhase(store.Switching); err != nil {
+		t.Fatal(err)
+	}
 	put(t, p.State(), []byte("interrupted candidate"))
 	put(t, p.Config(), []byte("candidate-server"))
 	put(t, filepath.Join(p.Exports(), "partial.txt"), []byte("partial"))

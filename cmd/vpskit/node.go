@@ -12,6 +12,7 @@ import (
 	"slices"
 
 	"vpskit/internal/model"
+	"vpskit/internal/planner"
 )
 
 type nodeOptions struct {
@@ -186,6 +187,9 @@ func nodeBase() (*model.State, error) {
 }
 
 func previewNode(w io.Writer, base, candidate *model.State, kind string) error {
+	return writeNodePreview(w, base, candidate, kind, planner.Preview(base, candidate, false))
+}
+func writeNodePreview(w io.Writer, base, candidate *model.State, kind string, plan planner.Impact) error {
 	// Explicit allowlist: never serialize the credential-bearing State or Node.
 	view := func(s *model.State) map[string]any {
 		n := s.Nodes[kind]
@@ -206,7 +210,7 @@ func previewNode(w io.Writer, base, candidate *model.State, kind string) error {
 	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	return enc.Encode(map[string]any{"node": kind, "before": view(base), "after": view(candidate)})
+	return enc.Encode(map[string]any{"plan": plan, "node": kind, "before": view(base), "after": view(candidate)})
 }
 
 func offlineNode(o *nodeOptions) error {
@@ -234,7 +238,6 @@ func offlineNode(o *nodeOptions) error {
 		return err
 	}
 	if o.dryRun {
-		fmt.Println("仅预览：未写文件、未探测端口/目标、未申请证书、未重启服务。")
 		return nil
 	}
 	body, err := model.Encode(candidate)

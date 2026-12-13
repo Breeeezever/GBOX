@@ -211,7 +211,12 @@ GBOX %s  ·  VPSKit
 				fmt.Fprintln(os.Stderr, "无效更新范围")
 				continue
 			}
-			err := runUpdate(ctx, updateOptions{scope: action}, func() bool { return yes("应用以上版本并重启相关服务", false) })
+			o, err := parseUpdate([]string{action})
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				continue
+			}
+			err = runUpdate(ctx, o, func() bool { return yes("应用以上版本并重启相关服务", false) })
 			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
 				continue
@@ -330,7 +335,7 @@ GBOX %s  ·  VPSKit
 				fmt.Fprintln(os.Stderr, e)
 				continue
 			}
-			if !yes("应用以上修改并重启相关服务", false) {
+			if !yes("按以上预览应用修改", false) {
 				continue
 			}
 		case "bbr":

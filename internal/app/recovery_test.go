@@ -52,7 +52,9 @@ func TestRecoveryPhaseControlsDisruption(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = tx.SetPhase(phase); err != nil {
+			// Seed the on-disk phase of a crashed process, including a pre-phase journal.
+			tx.Journal.Phase = phase
+			if err = tx.ClearActivating(); err != nil {
 				t.Fatal(err)
 			}
 			put(t, p.State(), []byte("interrupted"))

@@ -299,6 +299,15 @@ func Open(dir string, allowed []string) (*Transaction, error) {
 	if t.Journal.Version != 1 {
 		return nil, fmt.Errorf("unknown transaction version")
 	}
+	switch t.Journal.Phase {
+	case "", Prepared, Switching, Verifying, RollingBack, RecoveryFailed:
+	case Metadata:
+		if t.Journal.Activating || t.Journal.OwnerPID != 0 {
+			return nil, errors.New("metadata transaction cannot activate services")
+		}
+	default:
+		return nil, errors.New("unknown transaction phase")
+	}
 	expected := map[string]bool{}
 	for _, p := range allowed {
 		a, e := filepath.Abs(p)
@@ -461,21 +470,50 @@ func (t *Transaction) Finish() error {
 
 // SetPhase is persisted before any operation which changes service state.
 func (t *Transaction) SetPhase(phase Phase) error {
+	from := t.Journal.Phase
+	if t.Journal.Committed || !(from == Prepared && (phase == Switching || phase == Metadata) || from == Switching && phase == Verifying && t.Journal.Activating) {
+		return fmt.Errorf("invalid transaction transition %s → %s", from, phase)
+	}
+	return t.record(phase, t.Journal.Activating)
+}
+
+// Persist phase and owner together. A failed write must not advance the in-memory gate.
+func (t *Transaction) record(phase Phase, activating bool) error {
+	old := t.Journal
 	t.Journal.Phase = phase
-	return t.save()
+	t.Journal.Activating = activating
+	t.Journal.OwnerPID = 0
+	if activating {
+		t.Journal.OwnerPID = os.Getpid()
+	}
+	if err := t.save(); err != nil {
+		t.Journal = old
+		return err
+	}
+	return nil
 }
 func (t *Transaction) MarkActivating() error {
-	if t.Journal.Phase == Prepared {
-		t.Journal.Phase = Switching
+	phase := t.Journal.Phase
+	if phase == Prepared {
+		phase = Switching
 	}
-	t.Journal.OwnerPID = os.Getpid()
-	t.Journal.Activating = true
-	return t.save()
+	if t.Journal.Committed || phase != Switching && phase != RollingBack {
+		return errors.New("transaction cannot start services in this phase")
+	}
+	return t.record(phase, true)
 }
-func (t *Transaction) ClearActivating() error {
-	t.Journal.Activating = false
-	t.Journal.OwnerPID = 0
-	return t.save()
+func (t *Transaction) ClearActivating() error { return t.record(t.Journal.Phase, false) }
+func (t *Transaction) StartRollback() error {
+	if t.Journal.Committed || t.Journal.Phase == Metadata {
+		return errors.New("transaction cannot roll back services")
+	}
+	return t.record(RollingBack, false)
+}
+func (t *Transaction) FailRollback() error {
+	if t.Journal.Phase != RollingBack || t.Journal.Committed {
+		return errors.New("not rolling back")
+	}
+	return t.record(RecoveryFailed, false)
 }
 func (t *Transaction) Clean() error {
 	if !validRoot(t.Dir) {

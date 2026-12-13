@@ -1,0 +1,76 @@
+{
+  "date": "2026-12-13",
+  "manager": "0.3.0",
+  "sing_box": "1.14.9",
+  "mihomo": "1.19.34",
+  "linux_amd64_wsl2": {
+    "app": {
+      "PASS": 21,
+      "SKIP": 0,
+      "FAIL": 0
+    },
+    "backup": {
+      "PASS": 71,
+      "SKIP": 0,
+      "FAIL": 0
+    },
+    "cert": {
+      "PASS": 37,
+      "SKIP": 0,
+      "FAIL": 0
+    },
+    "client": {
+      "PASS": 59,
+      "SKIP": 0,
+      "FAIL": 0
+    },
+    "core": {
+      "PASS": 62,
+      "SKIP": 0,
+      "FAIL": 0
+    },
+    "model": {
+      "PASS": 158,
+      "SKIP": 0,
+      "FAIL": 0
+    },
+    "platform": {
+      "PASS": 81,
+      "SKIP": 1,
+      "FAIL": 0
+    },
+    "store": {
+      "PASS": 9,
+      "SKIP": 0,
+      "FAIL": 0
+    },
+    "tests": {
+      "PASS": 119,
+      "SKIP": 0,
+      "FAIL": 0
+    },
+    "vpskit": {
+      "PASS": 31,
+      "SKIP": 0,
+      "FAIL": 0
+    },
+    "web": {
+      "PASS": 31,
+      "SKIP": 0,
+      "FAIL": 0
+    }
+  },
+  "skip": [
+    "TestLiveSystemdDependencyTransitions"
+  ],
+  "bootstrap_tests": 6,
+  "windows_amd64_packages_passed": 11,
+  "go_vet": [
+    "windows/amd64",
+    "linux/amd64"
+  ],
+  "cross_build": [
+    "linux/amd64",
+    "linux/arm64"
+  ]
+}

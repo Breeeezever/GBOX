@@ -25,8 +25,6 @@ import (
 	"vpskit/internal/model"
 )
 
-const releaseAPI = "https://api.github.com/repos/SagerNet/sing-box/releases/tags/v"
-
 var stableVersion = regexp.MustCompile(`^1\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
 
 type downloadLimits struct {
@@ -53,11 +51,15 @@ func (d Downloader) Download(ctx context.Context, version, destination string) e
 }
 
 func (d Downloader) download(ctx context.Context, version, destination, arch string, limits downloadLimits) error {
-	if len(version) > 32 || !stableVersion.MatchString(version) {
-		return fmt.Errorf("core download: expected stable version 1.x.y")
+	return d.stage(ctx, SingBox, version, destination, arch, limits)
+}
+
+func (d Downloader) stage(ctx context.Context, repo, version, destination, arch string, limits downloadLimits) error {
+	if !ValidVersion(repo, version) {
+		return fmt.Errorf("expected a stable release version for %s", repo)
 	}
 	if arch != "amd64" && arch != "arm64" {
-		return fmt.Errorf("core download: unsupported architecture %q", arch)
+		return fmt.Errorf("release download: unsupported architecture %q", arch)
 	}
 	if err := candidateDestination(destination); err != nil {
 		return err
@@ -72,14 +74,19 @@ func (d Downloader) download(ctx context.Context, version, destination, arch str
 		defer client.CloseIdleConnections()
 	}
 	assetName := fmt.Sprintf("sing-box-%s-linux-%s-musl.tar.gz", version, arch)
-	meta, err := get(ctx, client, releaseAPI+version)
+	root, executable := strings.TrimSuffix(assetName, ".tar.gz"), "sing-box"
+	if repo == GBOX {
+		root, executable = "GBOX-"+version, "vpskit-linux-"+arch
+		assetName = root + "-linux-amd64-arm64.tar.gz"
+	}
+	meta, err := get(ctx, client, apiRoot+repo+"/releases/tags/v"+version)
 	if err != nil {
-		return fmt.Errorf("core release metadata: %w", err)
+		return fmt.Errorf("release metadata: %w", err)
 	}
 	body, err := readBounded(contextReader{ctx, meta.Body}, limits.metadata)
 	meta.Body.Close()
 	if err != nil {
-		return fmt.Errorf("core release metadata: %w", err)
+		return fmt.Errorf("release metadata: %w", err)
 	}
 	var release struct {
 		Tag        string `json:"tag_name"`
@@ -93,12 +100,12 @@ func (d Downloader) download(ctx context.Context, version, destination, arch str
 		} `json:"assets"`
 	}
 	if err := json.Unmarshal(body, &release); err != nil {
-		return fmt.Errorf("core release metadata: invalid JSON: %w", err)
+		return fmt.Errorf("release metadata: invalid JSON: %w", err)
 	}
 	if release.Tag != "v"+version || release.Draft || release.Prerelease {
-		return fmt.Errorf("core release metadata: expected stable tag v%s", version)
+		return fmt.Errorf("release metadata: expected stable tag v%s", version)
 	}
-	officialURL := "https://github.com/SagerNet/sing-box/releases/download/v" + version + "/" + assetName
+	officialURL := "https://github.com/" + repo + "/releases/download/v" + version + "/" + assetName
 	expectedDigest := ""
 	expectedSize := int64(0)
 	found := 0
@@ -108,38 +115,38 @@ func (d Downloader) download(ctx context.Context, version, destination, arch str
 		}
 		found++
 		if a.URL != officialURL {
-			return fmt.Errorf("core release metadata: asset URL is not the official release URL")
+			return fmt.Errorf("release metadata: asset URL is not the official release URL")
 		}
 		expectedDigest = a.Digest
 		expectedSize = a.Size
 	}
 	if found != 1 {
-		return fmt.Errorf("core release metadata: expected one official musl asset, found %d", found)
+		return fmt.Errorf("release metadata: expected one official release asset, found %d", found)
 	}
 	if !strings.HasPrefix(expectedDigest, "sha256:") || len(expectedDigest) != 71 {
-		return fmt.Errorf("core release metadata: SHA256 digest is required")
+		return fmt.Errorf("release metadata: SHA256 digest is required")
 	}
 	digest, err := hex.DecodeString(strings.TrimPrefix(expectedDigest, "sha256:"))
 	if err != nil {
-		return fmt.Errorf("core release metadata: invalid SHA256 digest")
+		return fmt.Errorf("release metadata: invalid SHA256 digest")
 	}
 	if expectedSize <= 0 || expectedSize > limits.archive {
-		return fmt.Errorf("core release metadata: asset size exceeds limit or is invalid")
+		return fmt.Errorf("release metadata: asset size exceeds limit or is invalid")
 	}
 	response, err := get(ctx, client, officialURL)
 	if err != nil {
-		return fmt.Errorf("core archive: %w", err)
+		return fmt.Errorf("release archive: %w", err)
 	}
 	defer response.Body.Close()
 	if response.ContentLength > limits.archive || (response.ContentLength >= 0 && response.ContentLength != expectedSize) {
-		return fmt.Errorf("core archive: unexpected content length")
+		return fmt.Errorf("release archive: unexpected content length")
 	}
 	if err := os.MkdirAll(filepath.Dir(destination), 0700); err != nil {
-		return fmt.Errorf("core candidate directory: %w", err)
+		return fmt.Errorf("release candidate directory: %w", err)
 	}
 	candidate, err := os.CreateTemp(filepath.Dir(destination), ".core-candidate-*")
 	if err != nil {
-		return fmt.Errorf("core candidate: %w", err)
+		return fmt.Errorf("release candidate: %w", err)
 	}
 	candidateName := candidate.Name()
 	defer os.Remove(candidateName)
@@ -149,63 +156,63 @@ func (d Downloader) download(ctx context.Context, version, destination, arch str
 	hashed := io.TeeReader(compressed, hash)
 	gz, err := gzip.NewReader(hashed)
 	if err != nil {
-		return fmt.Errorf("core archive gzip: %w", err)
+		return fmt.Errorf("release archive gzip: %w", err)
 	}
 	defer gz.Close()
 	expanded := &io.LimitedReader{R: gz, N: limits.expanded + 1}
-	if err := extractBinary(expanded, candidate, strings.TrimSuffix(assetName, ".tar.gz"), limits); err != nil {
-		return fmt.Errorf("core archive extraction: %w", err)
+	if err := extractMember(expanded, candidate, root, executable, limits); err != nil {
+		return fmt.Errorf("release archive extraction: %w", err)
 	}
 	// tar EOF alone does not validate gzip CRC, concatenated streams or padding.
 	// Drain through both counters before accepting the compressed SHA256 digest.
 	if _, err := io.Copy(io.Discard, expanded); err != nil {
-		return fmt.Errorf("core archive gzip integrity: %w", err)
+		return fmt.Errorf("release archive gzip integrity: %w", err)
 	}
 	if expanded.N <= 0 {
-		return fmt.Errorf("core archive: expanded size exceeds limit")
+		return fmt.Errorf("release archive: expanded size exceeds limit")
 	}
 	if err := gz.Close(); err != nil {
-		return fmt.Errorf("core archive gzip: %w", err)
+		return fmt.Errorf("release archive gzip: %w", err)
 	}
 	if _, err := io.Copy(io.Discard, hashed); err != nil {
-		return fmt.Errorf("core archive read: %w", err)
+		return fmt.Errorf("release archive read: %w", err)
 	}
 	if compressed.N <= 0 {
-		return fmt.Errorf("core archive: compressed size exceeds limit")
+		return fmt.Errorf("release archive: compressed size exceeds limit")
 	}
 	if limits.archive+1-compressed.N != expectedSize {
-		return fmt.Errorf("core archive: asset size mismatch")
+		return fmt.Errorf("release archive: asset size mismatch")
 	}
 	if subtle.ConstantTimeCompare(hash.Sum(nil), digest) != 1 {
-		return fmt.Errorf("core archive: SHA256 mismatch")
+		return fmt.Errorf("release archive: SHA256 mismatch")
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	if err := candidate.Chmod(0755); err != nil {
-		return fmt.Errorf("core candidate permissions: %w", err)
+		return fmt.Errorf("release candidate permissions: %w", err)
 	}
 	if err := candidate.Sync(); err != nil {
-		return fmt.Errorf("core candidate sync: %w", err)
+		return fmt.Errorf("release candidate sync: %w", err)
 	}
 	if err := candidate.Close(); err != nil {
-		return fmt.Errorf("core candidate close: %w", err)
+		return fmt.Errorf("release candidate close: %w", err)
 	}
 	// Same-directory link publishes atomically with no overwrite, including races.
 	// Do not fall back to Rename: it could replace an existing/running binary.
 	if err := os.Link(candidateName, destination); err != nil {
-		return fmt.Errorf("core candidate publication (destination must be new): %w", err)
+		return fmt.Errorf("release candidate publication (destination must be new): %w", err)
 	}
 	return nil
 }
 
 func candidateDestination(destination string) error {
 	if strings.TrimSpace(destination) == "" {
-		return fmt.Errorf("core candidate destination is empty")
+		return fmt.Errorf("release candidate destination is empty")
 	}
 	abs, err := filepath.Abs(destination)
 	if err != nil {
-		return fmt.Errorf("core candidate path: %w", err)
+		return fmt.Errorf("release candidate path: %w", err)
 	}
 	same := func(a, b string) bool {
 		if runtime.GOOS == "windows" {
@@ -221,14 +228,14 @@ func candidateDestination(destination string) error {
 		return fmt.Errorf("core download cannot overwrite the running program")
 	}
 	if _, err := os.Lstat(destination); err == nil {
-		return fmt.Errorf("core candidate destination already exists")
+		return fmt.Errorf("release candidate destination already exists")
 	} else if !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("core candidate destination: %w", err)
+		return fmt.Errorf("release candidate destination: %w", err)
 	}
 	return nil
 }
 
-func extractBinary(reader io.Reader, destination io.Writer, root string, limits downloadLimits) error {
+func extractMember(reader io.Reader, destination io.Writer, root, executable string, limits downloadLimits) error {
 	tr := tar.NewReader(reader)
 	found, entries := false, 0
 	for {
@@ -260,10 +267,10 @@ func extractBinary(reader io.Reader, destination io.Writer, root string, limits 
 			}
 			continue
 		}
-		if path.Base(name) != "sing-box" {
+		if path.Base(name) != executable {
 			continue
 		}
-		if name != root+"/sing-box" && name != strings.TrimSuffix(root, "-musl")+"/sing-box" {
+		if name != root+"/"+executable && name != strings.TrimSuffix(root, "-musl")+"/"+executable {
 			return fmt.Errorf("unexpected executable path")
 		}
 		if found {
@@ -313,7 +320,7 @@ func get(ctx context.Context, client *http.Client, address string) (*http.Respon
 	}
 	req.Header.Set("User-Agent", "vpskit/"+model.Version)
 	req.Header.Set("Accept", "application/octet-stream")
-	if strings.HasPrefix(address, releaseAPI) {
+	if strings.HasPrefix(address, apiRoot) {
 		req.Header.Set("Accept", "application/vnd.github+json")
 		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
 	}
@@ -323,6 +330,9 @@ func get(ctx context.Context, client *http.Client, address string) (*http.Respon
 	}
 	if response.StatusCode != http.StatusOK {
 		response.Body.Close()
+		if response.StatusCode == 403 || response.StatusCode == 429 {
+			return nil, fmt.Errorf("GitHub HTTP %d，访问被拒绝或限流，请稍后重试或使用已核验的本地发行包", response.StatusCode)
+		}
 		return nil, fmt.Errorf("HTTP %d", response.StatusCode)
 	}
 	if encoding := response.Header.Get("Content-Encoding"); encoding != "" && encoding != "identity" {

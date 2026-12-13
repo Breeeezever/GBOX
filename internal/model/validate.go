@@ -163,7 +163,7 @@ func validateVersion(v string) error {
 	minor, e1 := strconv.ParseUint(m[1], 10, 32)
 	patch, e2 := strconv.ParseUint(m[2], 10, 32)
 	if e1 != nil || e2 != nil || minor < 14 || minor == 14 && patch < 7 {
-		return fmt.Errorf("core_version must be at least %s", CoreVersion)
+		return fmt.Errorf("core_version must be at least %s", MinimumCoreVersion)
 	}
 	return nil
 }
@@ -373,9 +373,15 @@ func validate(s *State) error {
 	}
 	h := s.Nodes["hy2"]
 	if h.Enabled {
-		if _, _, err := HopRange(h.Hop); err != nil {
+		ranges, err := HopRanges(h.Hop)
+		if err != nil {
 			return fmt.Errorf("nodes.hy2: %w", err)
 		}
+		parts := make([]string, len(ranges))
+		for i, r := range ranges {
+			parts[i] = r.String()
+		}
+		h.Hop = strings.Join(parts, ",")
 		if h.Hop != "" && ClientPort(h) != h.Port {
 			return fmt.Errorf("nodes.hy2: external_port remapping cannot be combined with hopping; disable hopping or forward the range unchanged")
 		}
@@ -443,7 +449,7 @@ func ParseHY2CA(value string) (*x509.Certificate, error) {
 	bad := func() (*x509.Certificate, error) {
 		return nil, fmt.Errorf("hy2_ca must contain one current self-signed CA certificate")
 	}
-	if len(value) > 64*1024 || !strings.HasPrefix(strings.TrimSpace(value), "-----BEGIN CERTIFICATE-----") {
+	if len(value) > 64*1024 || strings.Count(value, "-----BEGIN ") != 1 || !strings.HasPrefix(strings.TrimSpace(value), "-----BEGIN CERTIFICATE-----") {
 		return bad()
 	}
 	block, rest := pem.Decode([]byte(value))

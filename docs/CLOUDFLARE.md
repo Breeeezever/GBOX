@@ -2,7 +2,11 @@
 
 首次授权后，GBOX 复用受限 API Token，识别证书域名所属 Zone，通过 DNS01 签发并按既有 systemd/OpenRC 调度续期。菜单 `15 CF 授权` 和首次 `configure` 已接入该流程；没有额外常驻登录服务。
 
-## 固定方案（2026-12-10）
+## 只读预检与保存
+
+`vpskit cf check --config node.json --token-file /root/cf-token` 可在部署前检查所有证书域名，不写入授权文件。`cf login` 在检查成功后单独保存凭据。`configure` 的新凭据随部署事务提交，失败时恢复之前的授权。`cf logout` 仅移除本地凭据，撤销远端授权需在 Cloudflare 管理台操作。
+
+## 权限范围
 
 - 默认凭据为限定目标 Zone 的 API Token，权限固定为 Zone Read 与 DNS Edit；不增加 Global API Key 入口。
 - 首次隐藏输入或从私密文件导入；检查通过才保存为 `0600`，安装、修改与定时续期自动复用。

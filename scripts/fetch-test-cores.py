@@ -13,10 +13,10 @@ import tarfile
 import urllib.request
 
 FIXTURES = (
-    ("sing-box", "https://github.com/SagerNet/sing-box/releases/download/v1.14.7/"
-     "sing-box-1.14.7-linux-amd64-musl.tar.gz",
-     "eeefe94753321ecf679d5f12e5e7c287889304be50a7185b975a55a6e900fc39",
-     "sing-box-1.14.7-linux-amd64-musl/sing-box"),
+    ("sing-box", "https://github.com/SagerNet/sing-box/releases/download/v1.14.9/"
+     "sing-box-1.14.9-linux-amd64-musl.tar.gz",
+     "c2fb424dcdea87e0e17df60dfc87d42bed3e729c8b5ef01d3343c26ac3509f71",
+     "sing-box-1.14.9-linux-amd64-musl/sing-box"),
     ("mihomo", "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.34/"
      "mihomo-linux-amd64-compatible-v1.19.34.gz",
      "2763f5b414527f7baf6dc57e3f82f3ab561eedf34bfd7c2f2cde1f7e592efe06", None),

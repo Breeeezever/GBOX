@@ -484,9 +484,7 @@ func (m *Manager) healthyOnce(ctx context.Context, s *model.State) error {
 			return e
 		}
 		h := s.Nodes["hy2"]
-		lo, hi, _ := model.HopRange(h.Hop)
-		text := string(out)
-		if !strings.Contains(text, fmt.Sprintf("udp dport %d-%d", lo, hi)) || !strings.Contains(text, fmt.Sprintf("redirect to :%d", h.Port)) || !strings.Contains(text, "hook prerouting") {
+		if !matchesHopRules(string(out), h) {
 			return errors.New("VPSKit hop table does not match the configured redirect")
 		}
 	}

@@ -1,6 +1,12 @@
 # Changelog
 
-## 未发布
+## 0.3.0 候选版 — 2026-12-13
+
+- 新配置默认使用 sing-box 1.14.9，仍可管理 1.14.7。新增 `update check/core/manager/all/local`，已有部署可通过本地发行包迁移。
+- 节点支持多段 HY2 跳跃、WS Host/路径/CDN、REALITY 目标与继承。配置变更、导出和健康检查共用同一端口范围。
+- 新增 `domain show/check/set`、`cert status/check`、私有根签发链检查及 `cf check`。交互配置引入的 CF 授权纳入应用回滚。
+- BBR 验证写入结果，失败恢复修改前状态。`kernel update` 独立预览和执行，不自动重启。
+- 订阅默认关闭，新增脱敏状态、刷新间隔、监听器隔离、Host/SNI 检查与离线防覆盖。详见 [运维手册](docs/OPERATIONS.md)。
 
 - 补齐一键安装的 HTTPS 在线订阅：独立随机令牌、四种格式、实时已提交状态、查看/启用/轮换/禁用、NAT 独立端口，复用 Go HTTPS 与事务、自启、证书续期。详见 docs/SUBSCRIPTIONS.md。
 

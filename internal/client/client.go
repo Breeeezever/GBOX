@@ -138,9 +138,13 @@ func singBoxOutbound(s *model.State, kind string, n *model.Node) object {
 			a["tls"].(object)["certificate"] = strings.Split(strings.TrimSpace(s.HY2CA), "\n")
 		}
 		if n.Hop != "" {
-			start, end, _ := model.HopRange(n.Hop) // Render validated the range.
+			ranges, _ := model.HopRanges(n.Hop)
+			ports := make([]string, len(ranges))
+			for i, r := range ranges {
+				ports[i] = fmt.Sprintf("%d:%d", r.Start, r.End)
+			}
 			delete(a, "server_port")
-			a["server_ports"] = []string{fmt.Sprintf("%d:%d", start, end)}
+			a["server_ports"] = ports
 			a["hop_interval"] = strconv.Itoa(n.HopSeconds) + "s"
 		}
 		if n.Obfs != "" && n.Obfs != "none" {

@@ -38,18 +38,22 @@ import (
 // The production private-address reject rule is removed ONLY from the in-memory
 // test configuration so that the HTTP echo at 127.0.0.1 can be reached.
 func TestActualCoreLoopback(t *testing.T) {
-	actualCoreLoopback(t, false, false)
+	actualCoreLoopback(t, false, false, false)
 }
 
 // The clients use unmodified exported public ports, forwarded to distinct local
 // listeners. This is a user-space loopback lab, not a provider NAT acceptance.
 func TestActualNATCoreLoopback(t *testing.T) {
-	actualCoreLoopback(t, true, false)
+	actualCoreLoopback(t, true, false, false)
 }
 
-func TestActualPrivateCANATCoreLoopback(t *testing.T) { actualCoreLoopback(t, true, true) }
+func TestActualPrivateCANATCoreLoopback(t *testing.T) { actualCoreLoopback(t, true, true, false) }
 
-func actualCoreLoopback(t *testing.T, nat, privateCA bool) {
+// Separate local UDP forwards stand in for nft. This tests both clients with
+// multiple ranges and a working handshake, not kernel rules or timed migration.
+func TestActualMultiRangeCoreLoopback(t *testing.T) { actualCoreLoopback(t, false, false, true) }
+
+func actualCoreLoopback(t *testing.T, nat, privateCA, hop bool) {
 	singbox := localBinary(t, "VPSKIT_SING_BOX")
 	mihomo := os.Getenv("VPSKIT_MIHOMO")
 	if mihomo != "" {
@@ -101,6 +105,17 @@ func actualCoreLoopback(t *testing.T, nat, privateCA bool) {
 			n.ExternalPort = nextPort(network)
 			startLoopbackPortForward(t, network, n.ExternalPort, n.Port)
 		}
+	}
+	if hop {
+		a, b := nextPort("udp"), nextPort("udp")
+		if a > b {
+			a, b = b, a
+		}
+		h := s.Nodes["hy2"]
+		h.Hop = fmt.Sprintf("%d-%d,%d-%d", a, a, b, b)
+		h.HopSeconds = 15
+		startLoopbackPortForward(t, "udp", a, h.Port)
+		startLoopbackPortForward(t, "udp", b, h.Port)
 	}
 	s.FallbackPort = nextPort("tcp")
 	s.WSInnerPort = nextPort("tcp")
@@ -182,6 +197,9 @@ func actualCoreLoopback(t *testing.T, nat, privateCA bool) {
 		t.Fatal(err)
 	}
 	scenarios := append([]string{}, model.Kinds...)
+	if hop {
+		scenarios = []string{"hy2"}
+	}
 	if privateCA {
 		scenarios = append(scenarios, "hy2-wrong-ca", "hy2-wrong-name")
 	}
@@ -259,7 +277,11 @@ func actualCoreLoopback(t *testing.T, nat, privateCA bool) {
 	originalMihomo := filepath.Join(p.Etc, "generated-mihomo.yaml")
 	put(t, originalMihomo, exports["mihomo.yaml"])
 	runCoreCommand(t, mihomo, "-t", "-d", t.TempDir(), "-f", originalMihomo)
-	for _, scenario := range []string{"reality", "ws", "hy2", "hy2-wrong-ca", "hy2-wrong-name"} {
+	mihomoScenarios := []string{"reality", "ws", "hy2", "hy2-wrong-ca", "hy2-wrong-name"}
+	if hop {
+		mihomoScenarios = []string{"hy2"}
+	}
+	for _, scenario := range mihomoScenarios {
 		t.Run("mihomo/"+scenario, func(t *testing.T) {
 			kind := scenario
 			if strings.HasPrefix(kind, "hy2-") {

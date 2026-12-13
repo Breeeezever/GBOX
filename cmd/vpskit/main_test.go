@@ -45,6 +45,9 @@ func TestWizardEnterPreservesCustomConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got.Subscription != nil {
+		t.Fatal("Enter silently enabled subscription")
+	}
 	if got.Nodes["reality"].ExternalPort != 20221 || got.Nodes["reality"].Target.Port != 8443 || got.Nodes["hy2"].Hop != "30000-30100" {
 		t.Fatal("Enter reset existing target port or hopping range")
 	}

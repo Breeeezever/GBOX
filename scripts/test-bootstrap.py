@@ -77,6 +77,13 @@ else:
         self.assertEqual(lines[:4], [str(self.root), "install", "--config", "node with spaces.json"])
         self.assertFalse(Path(lines[4]).exists(), "bootstrap leaked extracted credentials/binaries")
 
+    def test_update_local_forwards_version_and_confirmation(self):
+        self.bundle()
+        args = ["update", "local", "--core-version", "1.14.9", "--yes"]
+        subprocess.run(["sh", str(BOOTSTRAP), *args], cwd=self.root, env=self.env,
+                       check=True, capture_output=True, timeout=30)
+        self.assertEqual(self.result.read_text().splitlines()[1:-1], args)
+
     def test_latest_release_resolution(self):
         self.bundle()
         self.env.pop("GBOX_VERSION")

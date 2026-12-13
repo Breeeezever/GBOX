@@ -3,6 +3,7 @@ package web
 import (
 	"crypto/subtle"
 	"encoding/base64"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -30,6 +31,15 @@ func serveSubscription(w http.ResponseWriter, r *http.Request, p model.Paths) {
 	}
 	s, err := model.Load(p.Applied())
 	if err != nil || s.Subscription == nil || subtle.ConstantTimeCompare([]byte(parts[2]), []byte(s.Subscription.Token)) != 1 {
+		notFound()
+		return
+	}
+	domain, _ := model.SubscriptionEndpoint(s)
+	host := r.Host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	if !strings.EqualFold(host, domain) || (r.TLS != nil && !strings.EqualFold(r.TLS.ServerName, domain)) {
 		notFound()
 		return
 	}
@@ -61,7 +71,7 @@ func serveSubscription(w http.ResponseWriter, r *http.Request, p model.Paths) {
 	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", "attachment; filename="+name)
-	w.Header().Set("Profile-Update-Interval", "6")
+	w.Header().Set("Profile-Update-Interval", strconv.Itoa(s.Subscription.RefreshHours()))
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	if r.Method == http.MethodGet {
 		_, _ = w.Write(data)

@@ -14,6 +14,7 @@ Usage:
   sh bootstrap.sh [configure]
   sh bootstrap.sh install --config FILE [--token-file FILE] [--core-file FILE]
                           [--chain-file FILE --key-file FILE]
+  sh bootstrap.sh update local [--core-version VERSION --core-file FILE] [--yes]
   sh bootstrap.sh restore FILE --server ADDRESS [--token-file FILE]
   sh bootstrap.sh --help
 
@@ -38,7 +39,8 @@ case "$1" in
     --help|-h|help) usage; exit 0 ;;
     configure) [ "$#" -eq 1 ] || fail 'configure takes no arguments' ;;
     install|restore) ;;
-    *) fail 'expected configure, install or restore; use --help' ;;
+    update) [ "${2:-}" = local ] || fail 'only update local is supported by this entry point' ;;
+    *) fail 'expected configure, install, update local or restore; use --help' ;;
 esac
 
 for utility in uname id; do

@@ -81,7 +81,9 @@ func TestSubscriptionsAuthenticateAndFollowCommittedState(t *testing.T) {
 	base := "/sub/" + s.Subscription.Token + "/"
 	request := func(method, path string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
-		h.ServeHTTP(w, httptest.NewRequest(method, path, nil))
+		req := httptest.NewRequest(method, path, nil)
+		req.Host = s.Domain
+		h.ServeHTTP(w, req)
 		return w
 	}
 	files, _ := client.Render(s)
@@ -140,5 +142,33 @@ func TestSubscriptionsAuthenticateAndFollowCommittedState(t *testing.T) {
 	save(p.Applied(), s)
 	if w := request("GET", base+"sing-box.json"); w.Code != 404 {
 		t.Fatal("disabled subscription still served")
+	}
+}
+
+func TestSubscriptionListenerAndHostScope(t *testing.T) {
+	s, p := testState(t)
+	s.Subscription, _ = model.NewSubscription()
+	sub := s.Subscription
+	sub.Port = 18543
+	sub.Domain = "sub.example.org"
+	sub.IntervalHours = 24
+	data, _ := model.Encode(s)
+	writeFile(t, p.Applied(), data)
+	h, err := Handler(s, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		entry, host, sni string
+		want             int
+	}{{"dedicated", sub.Domain + ":18543", sub.Domain, 200}, {"dedicated", s.Domain, sub.Domain, 404}, {"dedicated", sub.Domain, s.Domain, 404}, {"ws", sub.Domain, sub.Domain, 404}, {"fallback", sub.Domain, sub.Domain, 404}} {
+		req := httptest.NewRequest("GET", "/sub/"+sub.Token+"/sing-box.json", nil)
+		req.Host = test.host
+		req.TLS = &tls.ConnectionState{ServerName: test.sni}
+		w := httptest.NewRecorder()
+		subscriptionGate(s, test.entry, h).ServeHTTP(w, req)
+		if w.Code != test.want || w.Code == 200 && w.Header().Get("Profile-Update-Interval") != "24" {
+			t.Fatal(test, w.Code)
+		}
 	}
 }

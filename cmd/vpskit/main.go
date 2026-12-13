@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -49,16 +48,24 @@ func usage() {
   vpskit render --config node.json --out ./review
   vpskit install --config node.json [--token-file FILE] [--core-file FILE]
   vpskit configure                   交互修改配置 / 首次配置
-  vpskit cf login [--config FILE | --domain DOMAIN] [--token-file FILE]
+  vpskit cf login|check [--config FILE | --domain DOMAIN] [--token-file FILE]
   vpskit cf status [--config FILE | --domain DOMAIN] | cf logout
   vpskit apply [--config FILE]        校验、应用，失败恢复
   vpskit node KIND --enabled=false   停用单节点，保留凭据
   vpskit node KIND --port PORT [--external-port PUBLIC_PORT] [--name NAME --fingerprint chrome] [--dry-run]
-  vpskit node hy2 --hop 20000-20100 [--hop-seconds 30] [--dry-run]
+  vpskit node hy2 --hop 20000-20100,23000-23100 [--hop-seconds 30 --obfs none|salamander] [--dry-run]
+  vpskit node ws [--host DOMAIN --path /PATH --cdn=true]
+  vpskit node reality|anytls --target self|inherit|external [--sni DOMAIN --target-server HOST --target-port PORT]
   vpskit node KIND ... --config FILE --out NEWFILE  离线生成候选
-  vpskit subscription show|enable|rotate|disable [--domain DOMAIN --port PORT --external-port PORT]
+  vpskit subscription status|show|enable|rotate|disable [--domain DOMAIN --port PORT --external-port PORT --interval-hours N]
   vpskit status|doctor|logs|export
-  vpskit renew                       检查签证与续期
+  vpskit renew                       检查证书与续期
+  vpskit domain show|check|set [--domain DOMAIN --server ADDRESS --ws-domain DOMAIN --sub-domain DOMAIN]
+  vpskit domain set [--certificate-mode files|cloudflare --hy2-ca-file CA.pem | --clear-hy2-ca] [--dry-run]
+  vpskit cert status | cert check --config FILE --chain-file FILE --key-file FILE [--system-trust]
+  vpskit update check|core|manager|all [--manager-version X.Y.Z --core-version 1.X.Y] [--yes]
+  vpskit update local [--core-version 1.X.Y --core-file FILE] [--yes]
+  vpskit kernel status|update [--yes]    仅升级发行版已有内核包，不重启
   vpskit backup FILE [--password-file FILE] [--include-token]
   vpskit restore FILE --server IP [--password-file FILE] [--token-file FILE]
   vpskit upgrade 1.x.y                显式升级 sing-box
@@ -254,6 +261,18 @@ func run(ctx context.Context, args []string) (err error) {
 	args = args[1:]
 	var nodeChange *nodeOptions
 	switch cmd {
+	case "cf":
+		if len(args) > 0 && args[0] == "check" {
+			return cloudflareCommand(ctx, args)
+		}
+	case "update":
+		return updateCommand(ctx, args)
+	case "domain":
+		return domainCommand(ctx, args)
+	case "cert":
+		return certificateCommand(args)
+	case "kernel":
+		return kernelCommand(ctx, args)
 	case "subscription":
 		return subscriptionCommand(ctx, args)
 	case "node":
@@ -414,13 +433,19 @@ func run(ctx context.Context, args []string) (err error) {
 		if e != nil {
 			return e
 		}
+		if !fresh {
+			s, e = nodeBase()
+			if e != nil {
+				return e
+			}
+		}
 		s, e = wizard(s)
 		if e != nil {
 			return e
 		}
 		var token, chain, key string
 		if model.NeedsCert(s) && s.CertificateMode == "cloudflare" {
-			if er := loginCloudflare(ctx, paths, model.CertDomains(s), "", false, cert.Options{}, promptCloudflareToken, os.Stdout); er != nil {
+			if er := authorizeCloudflare(ctx, paths, model.CertDomains(s), "", false, cert.Options{}, promptCloudflareToken, os.Stdout, func(t string) error { token = t; return nil }); er != nil {
 				return er
 			}
 		}
@@ -434,7 +459,11 @@ func run(ctx context.Context, args []string) (err error) {
 		if er != nil {
 			return er
 		}
-		return activate(ctx, m, engine, s, installCore, token, "", chain, key, app.Options{})
+		options := app.Options{}
+		if token != "" {
+			options.Prepare = func(context.Context) error { return cert.SaveCloudflareToken(paths, token) }
+		}
+		return activate(ctx, m, engine, s, installCore, "", "", chain, key, options)
 	case "hop-apply":
 		s, e := committed()
 		if e != nil {
@@ -458,7 +487,7 @@ func run(ctx context.Context, args []string) (err error) {
 			return e
 		}
 		if model.NeedsCert(s) {
-			if e = cert.Validate(s, paths); e != nil {
+			if _, e = cert.InspectFiles(s, paths.Cert(), paths.Key(), s.CertificateMode == "cloudflare"); e != nil {
 				return e
 			}
 			exp, e := cert.Expiry(paths)
@@ -496,7 +525,7 @@ func run(ctx context.Context, args []string) (err error) {
 			fmt.Println("无需自动续期")
 			return nil
 		}
-		if exp, er := cert.Expiry(paths); er == nil && time.Until(exp) > 30*24*time.Hour && cert.Validate(s, paths) == nil {
+		if report, er := cert.InspectFiles(s, paths.Cert(), paths.Key(), true); er == nil && !report.RenewalDue {
 			fmt.Println("证书尚不需要续期")
 			return nil
 		}
@@ -553,7 +582,7 @@ func run(ctx context.Context, args []string) (err error) {
 		if len(args) != 1 {
 			return errors.New("upgrade 需要指定版本 1.x.y")
 		}
-		s, e := committed()
+		s, e := nodeBase()
 		if e != nil {
 			return e
 		}
@@ -566,7 +595,7 @@ func run(ctx context.Context, args []string) (err error) {
 		if len(args) != 1 {
 			return errors.New("rotate 需要 reality|anytls|ws|hy2|all")
 		}
-		s, e := committed()
+		s, e := nodeBase()
 		if e != nil {
 			return e
 		}
@@ -692,7 +721,7 @@ func activate(ctx context.Context, m *platform.Manager, engine *app.Engine, s *m
 	if e := probeTargets(ctx, s); e != nil {
 		return e
 	}
-	if model.NeedsCert(s) {
+	if model.NeedsCert(s) && s.CertificateMode == "cloudflare" {
 		pool, e := x509.SystemCertPool()
 		if e != nil || pool == nil || len(pool.Subjects()) == 0 {
 			return errors.New("请先安装目标系统 ca-certificates")
@@ -714,12 +743,19 @@ func activate(ctx context.Context, m *platform.Manager, engine *app.Engine, s *m
 		}
 	}
 	if chainFile != "" || keyFile != "" {
+		if chainFile == "" || keyFile == "" || !model.NeedsCert(s) || s.CertificateMode != "files" {
+			return errors.New("完整证书链与私钥仅适用于 files 模式，需同时提供")
+		}
+
 		chain, e = readSource(chainFile, 2<<20)
 		if e != nil {
 			return e
 		}
 		key, e = readSource(keyFile, 1<<20)
 		if e != nil {
+			return e
+		}
+		if _, e = cert.Inspect(s, chain, key, false); e != nil {
 			return e
 		}
 	}
@@ -761,20 +797,29 @@ func activate(ctx context.Context, m *platform.Manager, engine *app.Engine, s *m
 		if er = refreshManager(c, m, exe); er != nil {
 			return er
 		}
-		return cert.Ensure(c, s, paths, cert.Options{Token: token})
+		return cert.Ensure(c, s, paths, cert.Options{Token: token, RequireSystemTrust: s.CertificateMode == "cloudflare"})
 	}
 	options.Prepare = prepare
 	if e = engine.Apply(ctx, s, options); e != nil {
 		return e
 	}
 	fmt.Println("已应用配置，客户端文件：", paths.Exports())
-	if !options.PreserveEditable {
-		printSubscriptions(s)
+	if !options.PreserveEditable && s.Subscription != nil {
+		fmt.Println("订阅已启用。请在私密终端执行 vpskit subscription show 查看链接。")
 	}
 	for _, p := range model.Ports(s, false) {
+		if p.Purpose == "hy2-hop" {
+			continue
+		}
 		fmt.Printf("本机需放行 %s %d (%s)\n", p.Protocol, p.Number, p.Purpose)
 	}
+	if h := s.Nodes["hy2"]; h.Enabled && h.Hop != "" {
+		fmt.Println("本机与公网 UDP 跳跃范围（同端口映射）", h.Hop)
+	}
 	for _, p := range model.PublicPorts(s) {
+		if p.Purpose == "hy2-hop" {
+			continue
+		}
 		fmt.Printf("公网需放行/映射 %s %d (%s)\n", p.Protocol, p.Number, p.Purpose)
 	}
 	fmt.Println("公网映射须在服务商侧配置；本机检查不能确认映射可达。")
@@ -835,15 +880,25 @@ func showStatus(ctx context.Context, m *platform.Manager) error {
 	if e != nil {
 		return e
 	}
-	fmt.Println("核心版本：", s.CoreVersion)
+	fmt.Println("管理器版本", model.Version, "核心版本", s.CoreVersion)
+	if h := s.Nodes["hy2"]; h.Enabled && h.Hop != "" {
+		fmt.Printf("HY2 UDP %s，每 %d 秒跳跃\n", h.Hop, h.HopSeconds)
+	}
+	subscriptionStatus(s)
 	a, _ := os.ReadFile(paths.State())
 	b, _ := os.ReadFile(paths.Applied())
 	if string(a) != string(b) {
 		fmt.Println("注意：state.json 存在尚未成功应用的修改。")
 	}
 	for _, p := range model.Ports(s, false) {
+		if p.Purpose == "hy2-hop" {
+			continue
+		}
 		n := s.Nodes[p.Purpose]
 		port := p.Number
+		if p.Purpose == "subscription" {
+			_, port = model.SubscriptionEndpoint(s)
+		}
 		if n != nil {
 			port = model.ClientPort(n)
 		}
@@ -879,6 +934,8 @@ func initConfig(args []string) error {
 	external := f.String("external-sni", "", "")
 	fp := f.String("fingerprint", "chrome", "")
 	hop := f.String("hop", "", "")
+	hopSeconds := f.Int("hop-seconds", 30, "")
+	caFile := f.String("hy2-ca-file", "", "")
 	ipv6 := f.Bool("ipv6", false, "")
 	email := f.String("email", "", "ACME email")
 	certificateMode := f.String("certificate-mode", "cloudflare", "cloudflare or files")
@@ -904,6 +961,12 @@ func initConfig(args []string) error {
 		s.Nodes["ws"].Host = *domain
 	}
 	s.Nodes["hy2"].Hop = *hop
+	s.Nodes["hy2"].HopSeconds = *hopSeconds
+	if *caFile != "" {
+		if err := loadCA(s, *caFile); err != nil {
+			return err
+		}
+	}
 	enabled := map[string]bool{}
 	for _, k := range strings.Split(*only, ",") {
 		if s.Nodes[k] == nil {
@@ -927,7 +990,7 @@ func initConfig(args []string) error {
 	if e != nil {
 		return e
 	}
-	if e = store.Atomic(*out, b, 0600); e != nil {
+	if e = writeNew(*out, b); e != nil {
 		return e
 	}
 	fmt.Println("已生成含随机凭据的配置：", *out)
@@ -976,239 +1039,4 @@ func render(args []string) error {
 		return e
 	}
 	return saveExports(s, *dest)
-}
-func ask(label, def string) string {
-	fmt.Printf("%s [%s]: ", label, def)
-	line, e := input.ReadString('\n')
-	if e != nil {
-		panic(cancelInput{})
-	}
-	line = strings.TrimSpace(line)
-	if line == "" {
-		return def
-	}
-	return line
-}
-
-type cancelInput struct{}
-
-func yes(label string, def bool) bool {
-	v := "n"
-	if def {
-		v = "y"
-	}
-	for {
-		switch strings.ToLower(ask(label+" (y/n)", v)) {
-		case "y", "yes", "是":
-			return true
-		case "n", "no", "否":
-			return false
-		default:
-			fmt.Println("请输入 y/yes/是 或 n/no/否。")
-		}
-	}
-}
-func wizard(old *model.State) (result *model.State, err error) {
-	defer func() {
-		if v := recover(); v != nil {
-			if _, ok := v.(cancelInput); ok {
-				err = errors.New("输入已取消")
-			} else {
-				panic(v)
-			}
-		}
-	}()
-	s := model.Clone(old)
-	s.Server = ask("VPS IP 或直连域名", s.Server)
-	s.Domain = ask("自己的直连域名", s.Domain)
-	s.IPv6 = yes("启用公网 IPv6（须自己验证路由）", s.IPv6)
-	for _, kind := range model.Kinds {
-		n := s.Nodes[kind]
-		n.Enabled = yes("启用 "+kind, n.Enabled)
-		if !n.Enabled {
-			continue
-		}
-		n.Name = ask(kind+" 节点名称", n.Name)
-		n.Port, err = strconv.Atoi(ask(kind+" 本机监听端口", strconv.Itoa(n.Port)))
-		if err != nil {
-			return nil, err
-		}
-		n.ExternalPort, err = strconv.Atoi(ask(kind+" 公网映射端口（0 跟随监听端口）", strconv.Itoa(n.ExternalPort)))
-		if err != nil {
-			return nil, err
-		}
-		if kind != "hy2" {
-			n.Fingerprint = ask(kind+" 客户端指纹", model.EffectiveFingerprint(s, n))
-		}
-		if kind == "reality" || kind == "anytls" {
-			t := model.EffectiveTarget(s, kind)
-			own := yes(kind+" REALITY 使用自己的站点", t.Mode == "self")
-			if own {
-				n.Target = &model.Target{Mode: "self"}
-			} else {
-				n.Target = &model.Target{Mode: "external", Server: ask("目标连接域名/IP", t.Server), SNI: ask("目标 SNI", t.SNI)}
-				port := 443
-				if t.Mode == "external" && t.Port != 0 {
-					port = t.Port
-				}
-				n.Target.Port, err = strconv.Atoi(ask("目标端口", strconv.Itoa(port)))
-				if err != nil {
-					return nil, err
-				}
-			}
-		}
-	}
-	for _, kind := range []string{"reality", "anytls"} {
-		if n := s.Nodes[kind]; n.Enabled && model.EffectiveTarget(s, kind).Mode == "self" {
-			s.FallbackPort, err = strconv.Atoi(ask("自己的 REALITY 站点内部端口", strconv.Itoa(s.FallbackPort)))
-			if err != nil {
-				return nil, err
-			}
-			break
-		}
-	}
-	w := s.Nodes["ws"]
-	if w.Enabled {
-		s.WSInnerPort, err = strconv.Atoi(ask("WS 内部端口", strconv.Itoa(s.WSInnerPort)))
-		if err != nil {
-			return nil, err
-		}
-		w.CDN = yes("WS 使用 Cloudflare CDN", w.CDN)
-		w.Host = ask("WS 域名（CDN 使用独立子域名）", w.Host)
-		w.Path = ask("WS 路径", w.Path)
-	}
-	h := s.Nodes["hy2"]
-	if h.Enabled {
-		if yes("开启 HY2 跳跃", h.Hop != "") {
-			hop := h.Hop
-			if hop == "" {
-				hop = "20000-20100"
-			}
-			h.Hop = ask("跳跃范围", hop)
-			h.HopSeconds, err = strconv.Atoi(ask("跳跃间隔秒", strconv.Itoa(h.HopSeconds)))
-			if err != nil {
-				return nil, err
-			}
-		} else {
-			h.Hop = ""
-		}
-		h.Obfs = ask("HY2 混淆 none/salamander", h.Obfs)
-		if h.Obfs == "salamander" {
-			file := ask("混淆密码文件路径（600权限；回车保留现有随机密码）", "")
-			if file != "" {
-				h.ObfsPassword, err = secretFile(file)
-				if err != nil {
-					return nil, err
-				}
-			}
-		}
-	}
-	if yes("启用 HTTPS 在线订阅", s.Subscription != nil || old.Subscription == nil) {
-		if err := subscriptionWizard(s); err != nil {
-			return nil, err
-		}
-	} else {
-		s.Subscription = nil
-	}
-	s.CertificateMode = ask("证书模式 cloudflare/files", s.CertificateMode)
-	s.Email = ask("ACME 邮箱", s.Email)
-	return s, model.Validate(s)
-}
-func menu(ctx context.Context) (err error) {
-	defer func() {
-		if v := recover(); v != nil {
-			if _, ok := v.(cancelInput); ok {
-				err = errors.New("输入已取消")
-			} else {
-				panic(v)
-			}
-		}
-	}()
-	for {
-		fmt.Println("VPSKit：1 安装/修改  2 状态  3 导出  4 诊断  5 日志  6 续期  7 BBR\n8 加密备份  9 新机恢复  10 核心升级  11 轮换凭据  12 卸载  13 中断恢复  14 单节点修改  15 CF 授权  16 在线订阅  0 退出")
-		v := ask("选择", "0")
-		cmd := map[string]string{"1": "configure", "2": "status", "3": "export", "4": "doctor", "5": "logs", "6": "renew", "7": "bbr", "8": "backup", "9": "restore", "10": "upgrade", "11": "rotate", "12": "uninstall", "13": "recover", "14": "node", "15": "cf", "16": "subscription"}[v]
-		if v == "0" {
-			return nil
-		}
-		if cmd == "" {
-			continue
-		}
-		args := []string{cmd}
-		switch cmd {
-		case "subscription":
-			action := ask("订阅 show/enable/rotate/disable", "show")
-			args = append(args, action)
-			if action == "enable" {
-				if domain := ask("订阅域名（留空共用现有域名）", ""); domain != "" {
-					args = append(args, "--domain", domain)
-				}
-				args = append(args, "--port", ask("订阅本机端口（0 共用 REALITY/WS）", "0"))
-				args = append(args, "--external-port", ask("公网映射端口（0 跟随）", "0"))
-			}
-		case "cf":
-			action := ask("Cloudflare login/status/logout", "login")
-			args = append(args, action)
-			if action != "logout" {
-				if domain := ask("证书域名（留空使用已保存配置）", ""); domain != "" {
-					args = append(args, "--domain", domain)
-				}
-			}
-		case "node":
-			kind := ask("协议 reality/anytls/ws/hy2", "reality")
-			action := ask("1 启用  2 停用  3 端口  4 名称  5 指纹  6 HY2 跳跃  7 公网映射端口", "1")
-			args = append(args, kind)
-			switch action {
-			case "1":
-				args = append(args, "--enabled=true")
-			case "2":
-				args = append(args, "--enabled=false")
-			case "3":
-				args = append(args, "--port", ask("监听端口", ""))
-			case "4":
-				args = append(args, "--name", ask("节点名称", ""))
-			case "5":
-				args = append(args, "--fingerprint", ask("指纹（留空继承全局设置）", ""))
-			case "7":
-				args = append(args, "--external-port", ask("公网映射端口（0 跟随监听端口）", "0"))
-			case "6":
-				args = append(args, "--hop", ask("UDP 范围 START-END（留空关闭跳跃）", ""))
-			default:
-				continue
-			}
-			if e := run(ctx, append(append([]string{}, args...), "--dry-run")); e != nil {
-				fmt.Fprintln(os.Stderr, e)
-				continue
-			}
-			if !yes("应用以上修改并重启相关服务", false) {
-				continue
-			}
-		case "bbr":
-			args = append(args, ask("BBR on/off/status", "status"))
-		case "backup":
-			args = append(args, ask("加密备份保存路径", "vpskit.backup"))
-		case "restore":
-			args = append(args, ask("加密备份文件", "vpskit.backup"), "--server", ask("新 VPS 地址", ""))
-			if file := ask("Cloudflare Token 文件路径（可留空）", ""); file != "" {
-				args = append(args, "--token-file", file)
-			}
-		case "upgrade":
-			args = append(args, ask("目标 sing-box 稳定版本", model.CoreVersion))
-		case "rotate":
-			args = append(args, ask("轮换 reality/anytls/ws/hy2/all", "all"))
-		case "uninstall":
-			if !yes("卸载 VPSKit 服务与程序", false) {
-				continue
-			}
-			args = append(args, "--yes")
-			if yes("同时永久删除配置、凭据、导出和网站", false) {
-				args = append(args, "--purge")
-			}
-		}
-		if e := run(ctx, args); e != nil {
-			fmt.Fprintln(os.Stderr, e)
-		} else if cmd == "uninstall" {
-			return nil
-		}
-	}
 }

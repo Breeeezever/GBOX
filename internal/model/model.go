@@ -6,8 +6,9 @@ import (
 	"sort"
 )
 
-const Version = "0.2.4"
-const CoreVersion = "1.14.7"
+const Version = "0.3.0"
+const CoreVersion = "1.14.9"
+const MinimumCoreVersion = "1.14.7"
 
 var Kinds = []string{"reality", "anytls", "ws", "hy2"}
 
@@ -241,9 +242,9 @@ func Ports(s *State, internal bool) []Port {
 		}
 		out = append(out, Port{protocol, n.Port, k})
 		if k == "hy2" {
-			a, b, err := HopRange(n.Hop)
-			if err == nil && a > 0 {
-				for p := a; p <= b; p++ {
+			ranges, _ := HopRanges(n.Hop)
+			for _, r := range ranges {
+				for p := r.Start; p <= r.End; p++ {
 					if p != n.Port {
 						out = append(out, Port{"udp", p, "hy2-hop"})
 					}

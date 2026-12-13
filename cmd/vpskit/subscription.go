@@ -2,15 +2,24 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
+	"reflect"
 	"strconv"
 
 	"vpskit/internal/app"
 	"vpskit/internal/client"
 	"vpskit/internal/model"
-	"vpskit/internal/store"
 )
 
+func subscriptionStatus(s *model.State) {
+	if s.Subscription == nil {
+		fmt.Println("在线订阅已关闭。")
+		return
+	}
+	host, port := model.SubscriptionEndpoint(s)
+	fmt.Printf("订阅 HTTPS %s:%d，入口 %s，建议刷新间隔 %d 小时。查看链接请用 subscription show。\n", host, port, model.SubscriptionListener(s), s.Subscription.RefreshHours())
+}
 func printSubscriptions(s *model.State) {
 	urls := client.SubscriptionURLs(s)
 	if len(urls) == 0 {
@@ -18,6 +27,9 @@ func printSubscriptions(s *model.State) {
 		return
 	}
 	for _, kind := range []string{"sing-box", "Mihomo", "Base64", "URI"} {
+		if kind != "sing-box" && !s.Nodes["reality"].Enabled && !s.Nodes["ws"].Enabled && (!s.Nodes["hy2"].Enabled || kind != "Mihomo" && s.HY2CA != "") {
+			continue
+		}
 		fmt.Printf("%s 订阅：%s\n", kind, urls[kind])
 	}
 	fmt.Println("AnyTLS + REALITY 使用 sing-box；Mihomo/通用 URI 只包含其支持的协议。订阅地址包含访问令牌，请私密保存。")
@@ -33,7 +45,9 @@ func subscriptionWizard(s *model.State) error {
 	}
 	sub := s.Subscription
 	domain, port := model.SubscriptionEndpoint(s)
-	sub.Domain = ask("订阅 HTTPS 域名（需解析到订阅入口）", domain)
+	if v := ask("订阅 HTTPS 域名（需解析到订阅入口）", domain); v != domain {
+		sub.Domain = v
+	}
 	if port == 0 && sub.Port == 0 {
 		sub.Port = 8443
 	}
@@ -53,78 +67,92 @@ func subscriptionCommand(ctx context.Context, args []string) error {
 	external := f.Int("external-port", -1, "")
 	source := f.String("config", "", "")
 	out := f.String("out", "", "")
+	interval := f.Int("interval-hours", 0, "")
+	dry := f.Bool("dry-run", false, "")
 	pos, err := parse(f, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 1 {
-		return fmt.Errorf("subscription requires show, enable, rotate or disable")
+		return fmt.Errorf("subscription status|show|enable|rotate|disable")
 	}
 	action := pos[0]
-	switch action {
-	case "show", "enable", "rotate", "disable":
-	default:
-		return fmt.Errorf("unknown subscription action")
+	set := map[string]bool{}
+	f.Visit(func(v *flag.Flag) { set[v.Name] = true })
+	if set["config"] && *source == "" || set["out"] && *out == "" {
+		return fmt.Errorf("文件路径不能为空")
 	}
-	if action != "enable" && (*domain != "" || *port != -1 || *external != -1) {
-		return fmt.Errorf("endpoint flags require subscription enable")
-	}
-	if (*source == "") != (*out == "") && action != "show" {
-		return fmt.Errorf("offline changes require both --config and --out")
-	}
-	if action == "show" && *out != "" {
-		return fmt.Errorf("show does not accept --out")
-	}
-	if *source != "" {
-		s, err := model.Load(*source)
+	if action == "status" || action == "show" {
+		delete(set, "config")
+		if len(set) != 0 {
+			return fmt.Errorf("只读查询仅允许 --config")
+		}
+		s, err := readView(*source, false)
 		if err != nil {
 			return err
 		}
-		if action == "show" {
-			if err := model.Validate(s); err != nil {
-				return err
-			}
+		if action == "status" {
+			subscriptionStatus(s)
+		} else {
 			printSubscriptions(s)
-			return nil
 		}
-		candidate, err := subscriptionCandidate(s, action, *domain, *port, *external)
-		if err != nil {
-			return err
-		}
-		data, err := model.Encode(candidate)
-		if err != nil {
-			return err
-		}
-		return store.Atomic(*out, data, 0600)
-	}
-	if err := requireRoot(); err != nil {
-		return err
-	}
-	m, engine, err := manager()
-	if err != nil {
-		return err
-	}
-	unlock, err := lockManager()
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	if err := engine.Recover(ctx); err != nil {
-		return err
-	}
-	if action == "show" {
-		s, err := committed()
-		if err != nil {
-			return err
-		}
-		printSubscriptions(s)
 		return nil
 	}
-	s, err := nodeBase()
+	if action != "enable" && action != "rotate" && action != "disable" {
+		return fmt.Errorf("unknown subscription action")
+	}
+	if action != "enable" && (set["domain"] || set["port"] || set["external-port"] || set["interval-hours"]) {
+		return fmt.Errorf("endpoint flags require subscription enable")
+	}
+	if set["port"] && *port < 0 || set["external-port"] && *external < 0 || set["interval-hours"] && (*interval < 1 || *interval > 168) {
+		return fmt.Errorf("端口必须为 0–65535，建议刷新时间为 1–168 小时")
+	}
+	if *out != "" && (*source == "" || *dry) || *source != "" && *out == "" && !*dry {
+		return fmt.Errorf("离线修改需要 --config 配合 --out 或 --dry-run")
+	}
+	if *source == "" && !*dry {
+		if err := requireRoot(); err != nil {
+			return err
+		}
+		unlock, err := lockManager()
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
+	s, err := readView(*source, true)
 	if err != nil {
 		return err
 	}
 	candidate, err := subscriptionCandidate(s, action, *domain, *port, *external)
+	if err != nil {
+		return err
+	}
+	if set["interval-hours"] {
+		candidate.Subscription.IntervalHours = *interval
+	}
+	if set["domain"] {
+		candidate.Subscription.Domain = *domain
+	}
+	if err = model.Validate(candidate); err != nil {
+		return err
+	}
+	if *dry {
+		subscriptionStatus(candidate)
+		return nil
+	}
+	if *out != "" {
+		data, err := model.Encode(candidate)
+		if err != nil {
+			return err
+		}
+		return writeNew(*out, data)
+	}
+	if reflect.DeepEqual(s, candidate) {
+		subscriptionStatus(s)
+		return nil
+	}
+	m, engine, err := manager()
 	if err != nil {
 		return err
 	}
@@ -158,6 +186,9 @@ func subscriptionCandidate(s *model.State, action, domain string, port, external
 		}
 		if port != -1 {
 			s.Subscription.Port = port
+			if port == 0 && external == -1 {
+				s.Subscription.ExternalPort = 0
+			}
 		}
 		if external != -1 {
 			s.Subscription.ExternalPort = external

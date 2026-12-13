@@ -11,6 +11,7 @@ Usage:
   sh ./install.sh configure
   sh ./install.sh install --config FILE [--token-file FILE] [--core-file FILE]
                          [--chain-file FILE --key-file FILE]
+  sh ./install.sh update local [--core-version VERSION --core-file FILE] [--yes]
   sh ./install.sh restore FILE --server ADDRESS [--token-file FILE]
 
 Run from a trusted, extracted local distribution on a Linux VPS as root.
@@ -26,7 +27,8 @@ case "$1" in
         [ "$#" -eq 1 ] || fail 'configure takes no arguments'
         ;;
     install|restore) ;;
-    *) usage >&2; fail 'only configure, install or restore is supported' ;;
+    update) [ "${2:-}" = local ] || fail 'only update local is supported by this entry point' ;;
+    *) usage >&2; fail 'only configure, install, update local or restore is supported' ;;
 esac
 
 for utility in uname id dirname sha256sum awk chmod; do

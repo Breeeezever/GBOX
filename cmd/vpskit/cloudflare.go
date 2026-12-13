@@ -51,6 +51,9 @@ func promptCloudflareToken() (string, error) {
 // A login is deliberately independent from service activation. Failed online
 // checks never replace the saved credential. All output is credential-free.
 func loginCloudflare(ctx context.Context, p model.Paths, domains []string, file string, replace bool, o cert.Options, prompt func() (string, error), out io.Writer) error {
+	return authorizeCloudflare(ctx, p, domains, file, replace, o, prompt, out, func(token string) error { return cert.SaveCloudflareToken(p, token) })
+}
+func authorizeCloudflare(ctx context.Context, p model.Paths, domains []string, file string, replace bool, o cert.Options, prompt func() (string, error), out io.Writer, accept func(string) error) error {
 	check := func(token string) ([]cert.CloudflareZone, error) {
 		options := o
 		options.Token = token
@@ -94,11 +97,11 @@ func loginCloudflare(ctx context.Context, p model.Paths, domains []string, file 
 	if err != nil {
 		return err
 	}
-	if err := cert.SaveCloudflareToken(p, token); err != nil {
+	if err := accept(token); err != nil {
 		return err
 	}
 	report(zones)
-	fmt.Fprintln(out, "Cloudflare 授权已私密保存；后续配置与续期自动复用。")
+
 	return nil
 }
 
@@ -128,11 +131,11 @@ func cloudflareDomains(config, domain string) ([]string, error) {
 
 func cloudflareCommand(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("用法：cf login|status [--config FILE | --domain DOMAIN] [login: --token-file FILE]，或 cf logout")
+		return errors.New("用法：cf login|check|status [--config FILE | --domain DOMAIN] [login: --token-file FILE]，或 cf logout")
 	}
 	action := args[0]
-	if action != "login" && action != "status" && action != "logout" {
-		return errors.New("cf 操作仅支持 login、status、logout")
+	if action != "login" && action != "status" && action != "check" && action != "logout" {
+		return errors.New("cf 操作仅支持 login、check、status、logout")
 	}
 	f := fs("cf " + action)
 	var config, domain, file string
@@ -140,11 +143,25 @@ func cloudflareCommand(ctx context.Context, args []string) error {
 		f.StringVar(&config, "config", "", "certificate configuration")
 		f.StringVar(&domain, "domain", "", "certificate domain")
 	}
-	if action == "login" {
+	if action == "login" || action == "check" {
 		f.StringVar(&file, "token-file", "", "private API token file")
 	}
 	if err := parseOnlyFlags(f, args[1:]); err != nil {
 		return err
+	}
+	if action == "check" {
+		if file == "" {
+			return errors.New("cf check 需要 --token-file FILE")
+		}
+		names, err := cloudflareDomains(config, domain)
+		if err != nil {
+			return err
+		}
+		if err = authorizeCloudflare(ctx, paths, names, file, true, cert.Options{}, nil, os.Stdout, func(string) error { return nil }); err != nil {
+			return err
+		}
+		fmt.Println("只读检查完成，未保存凭据。")
+		return nil
 	}
 	unlock, err := lockManager()
 	if err != nil {
@@ -168,7 +185,11 @@ func cloudflareCommand(ctx context.Context, args []string) error {
 		return err
 	}
 	if action == "login" {
-		return loginCloudflare(ctx, paths, names, file, true, cert.Options{}, promptCloudflareToken, os.Stdout)
+		if err := loginCloudflare(ctx, paths, names, file, true, cert.Options{}, promptCloudflareToken, os.Stdout); err != nil {
+			return err
+		}
+		fmt.Println("Cloudflare 授权已私密保存，后续配置与续期自动复用。")
+		return nil
 	}
 	token, err := cert.LoadCloudflareToken(paths)
 	if err != nil {

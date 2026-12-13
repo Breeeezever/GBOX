@@ -1,12 +1,19 @@
 # GBOX
 
-面向个人 Linux VPS 的 sing-box 配置与部署管理器，MIT 独立实现。管理器和 sing-box 核心是两个独立程序；默认核心版本为 1.14.7。当前管理器版本为 0.2.4。项目以 GBOX 名义维护；现有 Go module、命令 vpskit、服务名和 /etc/vpskit 等路径保留，以避免更名影响配置与恢复。
+GBOX 是面向个人 Linux VPS 的 sing-box 部署管理器。使用 `vpskit` 命令管理节点、证书、订阅和更新。保留已有的 `/etc/vpskit` 配置、服务名和备份格式。
 
-验证范围与对应版本见 [TEST-REPORT.md](TEST-REPORT.md)。开发分支已在 Alpine/OpenRC LXC NAT 实机部署三协议，完成公网连接、整机重启与真实 DNS01 续签；这些结果不等于所有 Linux、CDN、迁移或长期运行组合均已验证。在线订阅另行记录本轮构建与实机验收。
+**0.3.0 候选版**新增分组件更新、多段 HY2、域名与 CA 检查、受限 Cloudflare 授权和 HTTPS 订阅。新建配置使用 sing-box 1.14.9，已有 1.14.7 配置可继续使用。旧版 `v0.2.4` 的安装包不含本页新增命令。
 
-0.2.3 新增单节点启停与参数修改、只读预览和离线候选；修复域名解析到私网时绕过拦截的问题。两个参考项目的设计定位、源码位置、借鉴与取舍见 [docs/REVIEW-023.md](docs/REVIEW-023.md)，变更见 [CHANGELOG.md](CHANGELOG.md)，验证结果见 [TEST-REPORT.md](TEST-REPORT.md)。
+[运维和升级手册](docs/OPERATIONS.md) · [订阅](docs/SUBSCRIPTIONS.md) · [Cloudflare](docs/CLOUDFLARE.md) · [验证范围](TEST-REPORT.md) · [更新记录](CHANGELOG.md)
 
-0.2.4 包含[深入审阅发现的四项修复](docs/REVIEW-DEEP-20261204.md)，涉及续期保留编辑、节点保留名、恢复日志上限和证书热加载；历史 `v0.2.3` 发行包不包含这些后续修复。
+| 任务 | 入口 | 操作说明 |
+| --- | --- | --- |
+| 安装或迁移 | `sh ./install.sh` | 从旧版升级先在新版发行目录运行 `sh ./install.sh update local` 预览 |
+| 协议细调 | `vpskit node` | 菜单 14 支持节点、跳跃、WS、REALITY 和 NAT |
+| 订阅链接 | `vpskit subscription status` | 默认关闭，菜单 16 启用，`subscription show` 显示私密链接 |
+| 整体更新 | `vpskit update all` | 菜单 17 先预览，追加 `--yes` 才应用 |
+| 域名与授权 | `vpskit domain show` | 菜单 15 管理授权，18 管理域名，19 检查证书 |
+| 网络与系统 | `vpskit bbr status`、`vpskit kernel status` | 菜单 7 管理 BBR，20 单独处理 Linux 内核 |
 
 ## 能做什么
 
@@ -18,7 +25,7 @@
 - 生成 sing-box 完整客户端配置、独立 outbounds、Mihomo YAML 和可分享 URI。AnyTLS + REALITY 仅提供 sing-box JSON，不向 Mihomo 或 URI 输出不兼容条目。
 - 交互配置、应用与恢复事务、显式核心升级、凭据轮换、加密备份与新机恢复、续期调度和 BBR 控制。
 
-开发分支支持带独立随机令牌的 HTTPS 在线订阅：configure 安装后直接显示 sing-box、Mihomo、Base64 和 URI 地址，菜单 16 提供查看、启用、轮换和禁用。复用 Go HTTPS 服务，按已提交配置实时生成，支持独立 NAT 订阅端口。见 [订阅配置与架构](docs/SUBSCRIPTIONS.md)。本机导出仍保存在私有目录，静态站目录 /var/lib/vpskit/site 不承载凭据。该功能尚未进入稳定 v0.2.4 发行包。
+HTTPS 订阅使用独立随机令牌和已提交配置。`subscription show` 仅列出当前有可用节点的格式。请私密保存链接。静态网站目录 `/var/lib/vpskit/site` 不承载凭据。
 
 仅启用 AnyTLS + REALITY 时，Mihomo 导出会明确使用 REJECT，避免静默直连；请导入 sing-box JSON。VLESS 采用官方 sing-box 的 REALITY + Vision，不包含 Xray 的 VLESS Encryption 字段。
 
@@ -54,7 +61,7 @@ sh ./install.sh install --config node.json --token-file /root/cloudflare-token
 | Hysteria2 | UDP 443 |
 | self REALITY 站点 | 127.0.0.1 TCP 24443 |
 
-跳跃默认关闭；启用时范围只允许 1024–65535、最多 4096 个端口，间隔 5–600 秒。需自行配置 DNS、云安全组及主机入站放行；程序的跳跃规则不等于允许所有流量，也不替代现有防火墙策略。
+跳跃默认关闭；启用时范围只允许 1024–65535、按升序填写至多 32 段、总计最多 4096 个端口，间隔 5–600 秒。需自行配置 DNS、云安全组及主机入站放行；程序的跳跃规则不等于允许所有流量，也不替代现有防火墙策略。
 
 自己的 REALITY 域名应直接解析到 VPS（DNS only）。使用 CDN 的 WS 应使用另一个子域名，并选择支持的 HTTPS 端口：443、2053、2083、2087、2096、8443。不要把 self REALITY 域名同时设成代理 CDN 域名。外部 REALITY 目标需要有效证书、TLS 1.3 与 h2 支持；离线校验无法确认 DNS 结果和公网可达性。
 
@@ -82,7 +89,7 @@ sh gbox-install.sh
 
 bootstrap.sh 从本仓库稳定 Release 下载管理器发行包、检查 SHA256，随后交给本地 install.sh。默认使用最新稳定 Release；可通过 GBOX_VERSION=0.2.4 sh gbox-install.sh 固定版本。安装参数会传给管理器，例如 sh gbox-install.sh install --config node.json --token-file /root/cloudflare-token。没有 Release、下载失败或校验不符时停止。需要 curl、GNU tar、系统 CA 及基本 Shell 工具；Alpine 需预先执行 apk add tar，BusyBox tar 不支持此下载入口。脚本不会自动安装系统软件。
 
-也可从本仓库 Releases 手动下载 GBOX-VERSION-linux-amd64-arm64.tar.gz 和同版本 SHA256SUMS，在可信管理员可写的目录校验、解压并运行：
+也可从 Releases 手动下载管理器包和同版本 SHA256SUMS，在仅可信管理员可写的目录校验并解压。下例使用已发布的 0.2.4，试用新功能请换成实际的 0.3.0 构建包。
 
 ~~~sh
 sha256sum -c SHA256SUMS
@@ -160,7 +167,8 @@ vpskit doctor
 vpskit logs
 vpskit export --out /root/vpskit-export
 vpskit renew
-vpskit upgrade 1.14.7
+vpskit update check
+vpskit update core --core-version 1.14.9
 vpskit rotate reality
 vpskit rotate all
 vpskit bbr status
@@ -203,7 +211,7 @@ sh scripts/release.sh
 
 scripts/release.sh 在新的 dist/ 目录构建 Linux amd64/arm64 发行包、内部文件清单和外层归档清单。首次构建需要下载 go.mod/go.sum 锁定的依赖；运行管理器不需要 Go 或 Python。scripts/package.ps1 保留为早期专用 Windows 离线打包工具，它依赖工作区便携工具链；通用构建请使用上面的命令。
 
-GitHub Actions 的 CI 执行测试、静态检查和交叉构建；版本标签 vVERSION 触发 Release 流程，标签必须匹配 internal/model/model.go 中的版本。源码推送不会自动发布版本或修改 VPS。vpskit upgrade VERSION 更新的是 sing-box 核心；管理器版本更新通过新 GBOX 发行包的安装/配置事务完成，二者分别管理。
+GitHub Actions 的 CI 执行测试、静态检查和交叉构建；版本标签 vVERSION 触发 Release 流程，标签必须匹配 internal/model/model.go 中的版本。源码推送不会自动发布版本或修改 VPS。vpskit upgrade VERSION 更新的是 sing-box 核心；使用 `vpskit update manager` 更新管理器，或用 `vpskit update all` 同时更新两者。
 
 从新发行包再次运行 `sh install.sh` 可更新管理器并审阅现有配置；回车保留节点凭据。管理器和服务定义在同一事务中更新，失败共同恢复；不会自动改变已配置的 sing-box 核心版本。Linux CI/Release 另外运行已固定 SHA256 的双核心真实回环、Go race 检查和离线安装包拒绝测试。
 

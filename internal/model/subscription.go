@@ -10,10 +10,35 @@ import (
 // Subscription is an authenticated HTTPS export, separate from public assets.
 // Port zero shares the existing self-REALITY or WS HTTPS endpoint.
 type Subscription struct {
-	Token        string `json:"token"`
-	Domain       string `json:"domain,omitempty"`
-	Port         int    `json:"port,omitempty"`
-	ExternalPort int    `json:"external_port,omitempty"`
+	IntervalHours int    `json:"interval_hours,omitempty"`
+	Token         string `json:"token"`
+	Domain        string `json:"domain,omitempty"`
+	Port          int    `json:"port,omitempty"`
+	ExternalPort  int    `json:"external_port,omitempty"`
+}
+
+func (s *Subscription) RefreshHours() int {
+	if s != nil && s.IntervalHours != 0 {
+		return s.IntervalHours
+	}
+	return 6
+}
+
+// SubscriptionListener returns the sole local HTTPS entry allowed to publish.
+func SubscriptionListener(s *State) string {
+	if s == nil || s.Subscription == nil {
+		return ""
+	}
+	if s.Subscription.Port > 0 {
+		return "dedicated"
+	}
+	if hasSelf(s) {
+		return "fallback"
+	}
+	if n := s.Nodes["ws"]; n != nil && n.Enabled {
+		return "ws"
+	}
+	return ""
 }
 
 func NewSubscription() (*Subscription, error) {
@@ -78,8 +103,11 @@ func validateSubscription(s *State) error {
 		return fmt.Errorf("WS path conflicts with the subscription namespace")
 	}
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(sub.Token)
-	if err != nil || len(raw) != 32 {
+	if err != nil || len(raw) != 32 || len(sub.Token) != 43 {
 		return fmt.Errorf("subscription.token must encode 32 random bytes as canonical URL-safe base64")
+	}
+	if sub.IntervalHours < 0 || sub.IntervalHours > 168 {
+		return fmt.Errorf("subscription.interval_hours must be 0 (default) or 1..168")
 	}
 	if sub.Port < 0 || sub.Port > 65535 || sub.ExternalPort < 0 || sub.ExternalPort > 65535 {
 		return fmt.Errorf("subscription ports must be 0..65535")

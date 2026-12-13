@@ -135,3 +135,48 @@ func TestHopMultipleRangesMatchLiveRules(t *testing.T) {
 		t.Fatal("accepted stale table")
 	}
 }
+
+func TestBBRStatusPartialVisibility(t *testing.T) {
+	for _, tc := range []struct {
+		name, queue, tcp, list, want string
+		fail                         bool
+	}{
+		{"lxc", "", "cubic", "reno cubic bbr", "TCP cubic，默认队列 未知，BBR 可用 true", false},
+		{"no-list", "fq", "bbr", "", "TCP bbr，默认队列 fq，BBR 可用 未知", false},
+		{"no-bbr", "fq_codel", "cubic", "reno cubic", "BBR 可用 false", false},
+		{"no-access", "", "", "", "", true},
+		{"bad-value", "fq\nother", "bbr", "reno bbr", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, f := testManager(t, "openrc")
+			f.fn = func(name string, args []string) ([]byte, error) {
+				if name == "sh" {
+					return nil, nil
+				}
+				if name != "sysctl" || len(args) != 2 || args[0] != "-n" {
+					t.Fatalf("unexpected call %s %v", name, args)
+				}
+				v := map[string]string{bbrKeys[0]: tc.queue, bbrKeys[1]: tc.tcp, "net.ipv4.tcp_available_congestion_control": tc.list}[args[1]]
+				if v == "" {
+					return nil, errors.New("unknown key")
+				}
+				return []byte(v + "\n"), nil
+			}
+			var output strings.Builder
+			err := m.bbrStatus(context.Background(), &output)
+			if (err != nil) != tc.fail || !strings.Contains(output.String(), tc.want) {
+				t.Fatalf("%v, %s", err, output.String())
+			}
+			if tc.name == "lxc" {
+				if !strings.Contains(output.String(), "不会修改") || m.BBR(context.Background(), "on") == nil {
+					t.Fatal("incomplete sysctl visibility should prevent writes")
+				}
+				for _, file := range []string{filepath.Join(m.Paths.Etc, "bbr-previous.json"), m.systemPath("etc", "sysctl.d", "90-vpskit-bbr.conf")} {
+					if _, err := os.Stat(file); !os.IsNotExist(err) {
+						t.Fatalf("unexpected file %s: %v", file, err)
+					}
+				}
+			}
+		})
+	}
+}

@@ -91,7 +91,7 @@ vpskit apply --config files.json --chain-file fullchain.pem --key-file privkey.p
 
 ## BBR 与 Linux 内核
 
-`vpskit bbr status` 展示 TCP 拥塞算法、默认队列、BBR 可用性和是否保存原值。`bbr on` 保存首次原值并设置 `fq` 与 `bbr`。`bbr off` 还原原值。两种操作都会回读验证，失败时尝试恢复操作前状态。HY2 使用 QUIC，BBR 不控制其拥塞算法。
+`vpskit bbr status` 展示 TCP 拥塞算法、默认队列、BBR 可用性和是否保存原值。部分 LXC 环境只开放 TCP 参数。`bbr status` 将无法读取的队列或算法标为「未知」，仍显示其余可读项。无法读取原始队列或拥塞算法时，GBOX 不写入设置。`bbr on` 保存首次原值并设置 `fq` 与 `bbr`。`bbr off` 还原原值。两种操作都会回读验证，失败时尝试恢复操作前状态。HY2 使用 QUIC，BBR 不控制其拥塞算法。
 
 `vpskit kernel status` 显示运行内核和匹配的软件包。`kernel update` 用本地软件源索引模拟。`kernel update --yes` 刷新索引并通过 APT 或 APK 更新匹配的内核包及其依赖，实际包版本可能随索引刷新变化。操作前检查 `/boot` 空间、备份和远程控制台。软件包变更由系统包管理器负责，超出 GBOX 配置回滚范围。程序不自动重启。人工重启后再次检查 `kernel status`、`bbr status` 和 `doctor`。
 

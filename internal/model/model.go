@@ -6,7 +6,7 @@ import (
 	"sort"
 )
 
-const Version = "0.3.1"
+const Version = "0.3.2"
 const CoreVersion = "1.14.9"
 const MinimumCoreVersion = "1.14.7"
 
@@ -227,6 +227,12 @@ type Port struct {
 // Ports returns local bindings, including the UDP redirect range. With internal
 // true it also includes managed loopback listeners. Protocols are lowercase.
 func Ports(s *State, internal bool) []Port {
+	return ports(s, internal, true)
+}
+
+// Listeners lists actual sockets. Redirect ranges are not separate sockets.
+func Listeners(s *State, internal bool) []Port { return ports(s, internal, false) }
+func ports(s *State, internal, expand bool) []Port {
 	if s == nil {
 		return nil
 	}
@@ -241,7 +247,7 @@ func Ports(s *State, internal bool) []Port {
 			protocol = "udp"
 		}
 		out = append(out, Port{protocol, n.Port, k})
-		if k == "hy2" {
+		if expand && k == "hy2" {
 			ranges, _ := HopRanges(n.Hop)
 			for _, r := range ranges {
 				for p := r.Start; p <= r.End; p++ {
@@ -269,7 +275,12 @@ func Ports(s *State, internal bool) []Port {
 // PublicPorts describes ingress on State.Server, including the WS origin when
 // CDN is enabled. Local socket/firewall inspection must use Ports instead.
 func PublicPorts(s *State) []Port {
-	out := Ports(s, false)
+	return publicPorts(s, true)
+}
+
+func PublicListeners(s *State) []Port { return publicPorts(s, false) }
+func publicPorts(s *State, expand bool) []Port {
+	out := ports(s, false, expand)
 	for i, p := range out {
 		if p.Purpose == "subscription" && s.Subscription.ExternalPort != 0 {
 			out[i].Number = s.Subscription.ExternalPort

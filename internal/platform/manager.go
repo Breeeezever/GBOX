@@ -493,10 +493,7 @@ func (m *Manager) healthyActiveOnce(ctx context.Context, s *model.State, active 
 	if e != nil {
 		return e
 	}
-	for _, p := range model.Ports(s, true) {
-		if p.Purpose == "hy2-hop" {
-			continue
-		}
+	for _, p := range model.Listeners(s, true) {
 		expected := "vpskit-core"
 		if p.Purpose == "ws" || p.Purpose == "fallback" || p.Purpose == "subscription" {
 			expected = "vpskit-web"

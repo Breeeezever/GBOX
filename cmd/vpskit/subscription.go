@@ -10,6 +10,7 @@ import (
 	"vpskit/internal/app"
 	"vpskit/internal/client"
 	"vpskit/internal/model"
+	"vpskit/internal/planner"
 )
 
 func subscriptionStatus(s *model.State) {
@@ -176,6 +177,7 @@ func runSubscription(ctx context.Context, args []string, confirm func(*model.Sta
 		return err
 	}
 	if *dry {
+		fmt.Println("变更范围", planner.Plan(s, candidate))
 		subscriptionStatus(candidate)
 		return nil
 	}
@@ -196,6 +198,14 @@ func runSubscription(ctx context.Context, args []string, confirm func(*model.Sta
 	m, engine, err := manager()
 	if err != nil {
 		return err
+	}
+	if planner.Plan(s, candidate) == planner.Subscription {
+		if err = engine.ApplyLight(ctx, s, candidate); err != nil {
+			return err
+		}
+		fmt.Println("订阅设置已更新，服务未重启。")
+		subscriptionStatus(candidate)
+		return nil
 	}
 	return activate(ctx, m, engine, candidate, false, "", "", "", "", app.Options{})
 }

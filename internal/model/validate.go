@@ -423,17 +423,23 @@ func validate(s *State) error {
 	if err := validateSubscription(s); err != nil {
 		return err
 	}
-	used := make(map[string]string)
-	for _, p := range Ports(s, true) {
-		key := p.Protocol + "/" + strconv.Itoa(p.Number)
+	// HY2 is the sole UDP listener. Its bounded, disjoint hop ranges were
+	// validated above and cannot collide with TCP, even on the same number.
+	type binding struct {
+		protocol string
+		number   int
+	}
+	used := make(map[binding]string)
+	for _, p := range Listeners(s, true) {
+		key := binding{p.Protocol, p.Number}
 		if other, ok := used[key]; ok {
 			return fmt.Errorf("%s port %d conflict: %s and %s", p.Protocol, p.Number, other, p.Purpose)
 		}
 		used[key] = p.Purpose
 	}
-	public := make(map[string]string)
-	for _, p := range PublicPorts(s) {
-		key := p.Protocol + "/" + strconv.Itoa(p.Number)
+	public := make(map[binding]string)
+	for _, p := range PublicListeners(s) {
+		key := binding{p.Protocol, p.Number}
 		if other, ok := public[key]; ok {
 			return fmt.Errorf("public %s port %d conflict: %s and %s", p.Protocol, p.Number, other, p.Purpose)
 		}

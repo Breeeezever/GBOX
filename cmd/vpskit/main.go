@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"strings"
 	"syscall"
@@ -24,6 +23,7 @@ import (
 	"vpskit/internal/client"
 	"vpskit/internal/core"
 	"vpskit/internal/model"
+	"vpskit/internal/planner"
 	"vpskit/internal/platform"
 	"vpskit/internal/store"
 	"vpskit/internal/web"
@@ -413,9 +413,18 @@ func run(ctx context.Context, args []string) (err error) {
 		if er = previewNode(os.Stdout, base, candidate, nodeChange.kind); er != nil {
 			return er
 		}
-		if reflect.DeepEqual(base, candidate) && nodeChange.token == "" && nodeChange.chain == "" && nodeChange.key == "" {
-			fmt.Println("配置未改变，无需重启。")
-			return nil
+		if nodeChange.token == "" && nodeChange.chain == "" && nodeChange.key == "" {
+			switch planner.Plan(base, candidate) {
+			case planner.Unchanged:
+				fmt.Println("配置未改变，无需重启。")
+				return nil
+			case planner.Exports:
+				if er = engine.ApplyLight(ctx, base, candidate); er != nil {
+					return er
+				}
+				fmt.Println("客户端导出已更新，服务未重启。")
+				return nil
+			}
 		}
 		return activate(ctx, m, engine, candidate, false, nodeChange.token, "", nodeChange.chain, nodeChange.key, app.Options{})
 	case "install", "apply":
@@ -807,19 +816,13 @@ func activate(ctx context.Context, m *platform.Manager, engine *app.Engine, s *m
 	if !options.PreserveEditable && s.Subscription != nil {
 		fmt.Println("订阅已启用。请在私密终端执行 vpskit subscription show 查看链接。")
 	}
-	for _, p := range model.Ports(s, false) {
-		if p.Purpose == "hy2-hop" {
-			continue
-		}
+	for _, p := range model.Listeners(s, false) {
 		fmt.Printf("本机需放行 %s %d (%s)\n", p.Protocol, p.Number, p.Purpose)
 	}
 	if h := s.Nodes["hy2"]; h.Enabled && h.Hop != "" {
 		fmt.Println("本机与公网 UDP 跳跃范围（同端口映射）", h.Hop)
 	}
-	for _, p := range model.PublicPorts(s) {
-		if p.Purpose == "hy2-hop" {
-			continue
-		}
+	for _, p := range model.PublicListeners(s) {
 		fmt.Printf("公网需放行/映射 %s %d (%s)\n", p.Protocol, p.Number, p.Purpose)
 	}
 	fmt.Println("公网映射须在服务商侧配置；本机检查不能确认映射可达。")
@@ -886,10 +889,7 @@ func showStatus(ctx context.Context, m *platform.Manager) error {
 	if string(a) != string(b) {
 		fmt.Println("注意：state.json 存在尚未成功应用的修改。")
 	}
-	for _, p := range model.Ports(s, false) {
-		if p.Purpose == "hy2-hop" {
-			continue
-		}
+	for _, p := range model.Listeners(s, false) {
 		n := s.Nodes[p.Purpose]
 		port := p.Number
 		if p.Purpose == "subscription" {

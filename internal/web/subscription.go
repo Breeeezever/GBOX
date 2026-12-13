@@ -1,20 +1,84 @@
 package web
 
 import (
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"errors"
 	"net"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"vpskit/internal/client"
 	"vpskit/internal/model"
 )
 
+// One immutable snapshot per handler. Hash the bytes, not timestamps or file
+// names: rapid replacements and in-place edits must both invalidate the cache.
+type subscriptionCache struct {
+	mu      sync.Mutex
+	current *subscriptionSnapshot
+}
+type subscriptionSnapshot struct {
+	digest  [32]byte
+	state   *model.State
+	once    sync.Once
+	files   map[string][]byte
+	err     error
+	expires time.Time
+}
+
+func (c *subscriptionCache) load(path string) (*subscriptionSnapshot, error) {
+	raw, err := model.ReadState(path)
+	if err != nil {
+		return nil, err
+	}
+	digest := sha256.Sum256(raw)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if s := c.current; s != nil && digest == s.digest {
+		return s, nil
+	}
+	state, err := model.Decode(raw)
+	if err != nil {
+		return nil, err
+	}
+	c.current = &subscriptionSnapshot{digest: digest, state: state}
+	return c.current, nil
+}
+
+// Render lazily after validating the request. Serve only bytes from this
+// snapshot. Never fall back to an older snapshot if loading or rendering fails.
+func (s *subscriptionSnapshot) render() (map[string][]byte, error) {
+	s.once.Do(func() {
+		s.files, s.err = client.Render(s.state)
+		if s.err != nil {
+			return
+		}
+		s.files["base64"] = []byte(base64.StdEncoding.EncodeToString(s.files["links.txt"]))
+		if s.state.HY2CA != "" {
+			ca, err := model.ParseHY2CA(s.state.HY2CA)
+			if err != nil {
+				s.err = err
+				return
+			}
+			s.expires = ca.NotAfter
+		}
+	})
+	if !s.expires.IsZero() && !time.Now().Before(s.expires) {
+		return nil, errExpiredSubscriptionCA
+	}
+	return s.files, s.err
+}
+
+var errExpiredSubscriptionCA = errors.New("subscription CA expired")
+
 // Requests only observe the committed snapshot, never an unapplied draft,
 // arbitrary export paths, server configuration, or a node's REALITY private key.
-func serveSubscription(w http.ResponseWriter, r *http.Request, p model.Paths) {
+func (c *subscriptionCache) serve(w http.ResponseWriter, r *http.Request, p model.Paths) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -29,8 +93,13 @@ func serveSubscription(w http.ResponseWriter, r *http.Request, p model.Paths) {
 		notFound()
 		return
 	}
-	s, err := model.Load(p.Applied())
-	if err != nil || s.Subscription == nil || subtle.ConstantTimeCompare([]byte(parts[2]), []byte(s.Subscription.Token)) != 1 {
+	snapshot, err := c.load(p.Applied())
+	if err != nil {
+		notFound()
+		return
+	}
+	s := snapshot.state
+	if s.Subscription == nil || subtle.ConstantTimeCompare([]byte(parts[2]), []byte(s.Subscription.Token)) != 1 {
 		notFound()
 		return
 	}
@@ -60,15 +129,12 @@ func serveSubscription(w http.ResponseWriter, r *http.Request, p model.Paths) {
 		notFound()
 		return
 	}
-	files, err := client.Render(s)
+	files, err := snapshot.render()
 	if err != nil {
 		http.Error(w, "Subscription unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	data := files[name]
-	if name == "base64" {
-		data = []byte(base64.StdEncoding.EncodeToString(files["links.txt"]))
-	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", "attachment; filename="+name)
 	w.Header().Set("Profile-Update-Interval", strconv.Itoa(s.Subscription.RefreshHours()))

@@ -157,17 +157,28 @@ func (m *Manager) Preflight(ctx context.Context, s *model.State) error {
 	if e != nil {
 		return e
 	}
+	var ranges []model.PortRange
 	if hasHop(s) {
-		if _, err := model.HopRanges(s.Nodes["hy2"].Hop); err != nil {
+		parsed, err := model.HopRanges(s.Nodes["hy2"].Hop)
+		if err != nil {
 			return err
 		}
+		ranges = parsed
 	}
 	wanted := map[string]map[int]bool{"tcp": {}, "udp": {}}
-	for _, p := range model.Ports(s, true) {
+	for _, p := range model.Listeners(s, true) {
 		wanted[p.Protocol][p.Number] = true
 	}
 	for _, l := range list {
 		conflict := wanted[l.protocol][l.port]
+		if !conflict && l.protocol == "udp" {
+			for _, r := range ranges {
+				if l.port >= r.Start && l.port <= r.End {
+					conflict = true
+					break
+				}
+			}
+		}
 		if conflict && !m.owned(ctx, l) {
 			return fmt.Errorf("%s port %d is occupied by a listener outside VPSKit services; change the configured port or stop its owner manually: %s", l.protocol, l.port, l.line)
 		}
@@ -277,7 +288,7 @@ func (m *Manager) loopGuard(ctx context.Context, s *model.State) error {
 		}
 		return false
 	}
-	localPorts, publicPorts := model.Ports(s, true), model.PublicPorts(s)
+	localPorts, publicPorts := model.Listeners(s, true), model.PublicListeners(s)
 	for _, target := range targets {
 		localListener := listens(localPorts, target.Port)
 		publicListener := listens(publicPorts, target.Port)

@@ -151,12 +151,15 @@ func (e *Engine) Recover(ctx context.Context) error {
 	if _, er := os.Stat(e.JournalDir()); errors.Is(er, os.ErrNotExist) {
 		return nil
 	}
-	t, er := store.Open(e.JournalDir(), e.roots())
+	t, er := store.Open(e.JournalDir(), e.recoveryRoots())
 	if er != nil {
 		return fmt.Errorf("cannot read pending transaction: %w", er)
 	}
 	if t.Journal.Committed {
 		return t.Clean()
+	}
+	if t.Journal.Phase == store.Metadata {
+		return restoreLight(t)
 	}
 	return e.rollback(ctx, t, t.Journal.Phase != store.Prepared || t.Journal.Activating)
 }
@@ -171,12 +174,15 @@ func (e *Engine) RecoverBoot(ctx context.Context) error {
 	if _, er := os.Stat(e.JournalDir()); errors.Is(er, os.ErrNotExist) {
 		return nil
 	}
-	t, er := store.Open(e.JournalDir(), e.roots())
+	t, er := store.Open(e.JournalDir(), e.recoveryRoots())
 	if er != nil {
 		return er
 	}
 	if t.Journal.Committed {
 		return t.Clean()
+	}
+	if t.Journal.Phase == store.Metadata {
+		return restoreLight(t)
 	}
 	if er = t.ClearActivating(); er != nil {
 		return er
@@ -203,7 +209,7 @@ func (e *Engine) ActivationOwnedBy(pid int) bool {
 	if pid <= 0 {
 		return false
 	}
-	t, er := store.Open(e.JournalDir(), e.roots())
+	t, er := store.Open(e.JournalDir(), e.recoveryRoots())
 	return er == nil && !t.Journal.Committed && t.Journal.Activating && t.Journal.OwnerPID == pid
 }
 func (e *Engine) Apply(ctx context.Context, s *model.State, o Options) (err error) {
@@ -320,13 +326,8 @@ func (e *Engine) Apply(ctx context.Context, s *model.State, o Options) (err erro
 	if err = store.Atomic(filepath.Join(e.Paths.Etc, "running-state.json"), encoded, 0600); err != nil {
 		return err
 	}
-	for name, data := range exports {
-		if filepath.Base(name) != name {
-			return fmt.Errorf("unsafe export name")
-		}
-		if err = store.Atomic(filepath.Join(e.Paths.Exports(), name), data, 0600); err != nil {
-			return err
-		}
+	if err = e.writeExports(exports); err != nil {
+		return err
 	}
 	if err = e.Services.Hop(ctx, s); err != nil {
 		return err

@@ -32,6 +32,7 @@ func Handler(s *model.State, p model.Paths) (http.Handler, error) {
 type handler struct {
 	paths        model.Paths
 	subscription bool
+	cache        subscriptionCache
 	site         http.Handler
 	wsPath       string
 	proxy        *httputil.ReverseProxy
@@ -67,7 +68,7 @@ func newHandler(s *model.State, p model.Paths) *handler {
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if h.subscription && strings.HasPrefix(r.URL.Path, "/sub/") {
-		serveSubscription(w, r, h.paths)
+		h.cache.serve(w, r, h.paths)
 		return
 	}
 	if h.proxy != nil && r.URL.Path == h.wsPath && r.URL.EscapedPath() == h.wsPath {
@@ -79,7 +80,7 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) serveSite(w http.ResponseWriter, r *http.Request) {
 	if h.subscription && strings.HasPrefix(r.URL.Path, "/sub/") {
-		serveSubscription(w, r, h.paths)
+		h.cache.serve(w, r, h.paths)
 		return
 	}
 	h.site.ServeHTTP(w, r)

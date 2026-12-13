@@ -107,6 +107,7 @@ type Phase string
 
 const (
 	Prepared       Phase = "prepared"
+	Metadata       Phase = "metadata"
 	Switching      Phase = "switching"
 	Verifying      Phase = "verifying"
 	RollingBack    Phase = "rolling-back"

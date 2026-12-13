@@ -60,7 +60,8 @@ func usage() {
   vpskit node reality|anytls --target self|inherit|external [--sni DOMAIN --target-server HOST --target-port PORT]
   vpskit node KIND ... --config FILE --out NEWFILE  离线生成候选
   vpskit subscription status|show|enable|rotate|disable [--domain DOMAIN --port PORT --external-port PORT --interval-hours N]
-  vpskit status|doctor|logs|export
+  vpskit status [--json] [--resources]    只读面板或独立资源查询
+  vpskit doctor|logs|export
   vpskit renew                       检查证书与续期
   vpskit domain show|check|set [--domain DOMAIN --server ADDRESS --ws-domain DOMAIN --sub-domain DOMAIN]
   vpskit domain set [--certificate-mode files|cloudflare --hy2-ca-file CA.pem | --clear-hy2-ca] [--dry-run]
@@ -273,6 +274,8 @@ func run(ctx context.Context, args []string) (err error) {
 		if len(args) > 0 && args[0] == "check" {
 			return cloudflareCommand(ctx, args)
 		}
+	case "status":
+		return statusCommand(ctx, args)
 	case "update":
 		return updateCommand(ctx, args)
 	case "domain":
@@ -329,13 +332,13 @@ func run(ctx context.Context, args []string) (err error) {
 		return nil
 	case "render":
 		return render(args)
-	case "install", "apply", "configure", "status", "logs", "doctor", "export", "backup", "restore", "renew", "rotate", "upgrade", "uninstall", "bbr", "recover", "recover-boot", "hop-clear", "hop-apply", "serve", "service-needed":
+	case "install", "apply", "configure", "logs", "doctor", "export", "backup", "restore", "renew", "rotate", "upgrade", "uninstall", "bbr", "recover", "recover-boot", "hop-clear", "hop-apply", "serve", "service-needed":
 		// Valid installed commands continue below.
 	default:
 		return fmt.Errorf("未知命令 %s", cmd)
 	}
 	switch cmd {
-	case "configure", "status", "doctor", "logs", "renew", "recover", "recover-boot", "hop-clear", "serve":
+	case "configure", "doctor", "logs", "renew", "recover", "recover-boot", "hop-clear", "serve":
 		if len(args) != 0 {
 			return fmt.Errorf("%s takes no arguments", cmd)
 		}
@@ -494,8 +497,6 @@ func run(ctx context.Context, args []string) (err error) {
 		return activate(ctx, m, engine, s, installCore, "", "", chain, key, options)
 	case "hop-clear":
 		return m.ClearHop(ctx)
-	case "status":
-		return showStatus(ctx, m)
 	case "logs":
 		v, e := m.Logs(ctx)
 		fmt.Print(v)
@@ -873,41 +874,6 @@ func probeTargets(ctx context.Context, s *model.State) error {
 				}
 			}
 		}
-	}
-	return nil
-}
-func showStatus(ctx context.Context, m *platform.Manager) error {
-	v, e := m.Status(ctx)
-	if e != nil {
-		return e
-	}
-	for _, name := range []string{"vpskit-core", "vpskit-web"} {
-		fmt.Printf("%s: %t\n", name, v[name])
-	}
-	s, e := committed()
-	if e != nil {
-		return e
-	}
-	fmt.Println("管理器版本", model.Version, "核心版本", s.CoreVersion)
-	if h := s.Nodes["hy2"]; h.Enabled && h.Hop != "" {
-		fmt.Printf("HY2 UDP %s，每 %d 秒跳跃\n", h.Hop, h.HopSeconds)
-	}
-	subscriptionStatus(s)
-	a, _ := os.ReadFile(paths.State())
-	b, _ := os.ReadFile(paths.Applied())
-	if string(a) != string(b) {
-		fmt.Println("注意：state.json 存在尚未成功应用的修改。")
-	}
-	for _, p := range model.Listeners(s, false) {
-		n := s.Nodes[p.Purpose]
-		port := p.Number
-		if p.Purpose == "subscription" {
-			_, port = model.SubscriptionEndpoint(s)
-		}
-		if n != nil {
-			port = model.ClientPort(n)
-		}
-		fmt.Printf("%s 本机 %d 公网 %d %s\n", p.Protocol, p.Number, port, p.Purpose)
 	}
 	return nil
 }

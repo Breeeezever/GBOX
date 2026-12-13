@@ -2,13 +2,14 @@
 
 GBOX 是面向个人 Linux VPS 的 sing-box 部署管理器。使用 `vpskit` 命令管理节点、证书、订阅和更新。保留已有的 `/etc/vpskit` 配置、服务名和备份格式。
 
-**0.4.0 候选版**支持识别同版本构建、按变更范围更新订阅与导出，并降低核心导入和回滚时的内存占用。保留分组件更新、多段 HY2、域名与 CA 检查、受限 Cloudflare 授权和 HTTPS 订阅。新建配置使用 sing-box 1.14.9，已有 1.14.7 配置可继续使用。旧版 `v0.2.4` 的安装包不含本页新增命令。
+**0.4.1 候选版**支持识别同版本构建、按变更范围更新订阅与导出，并降低核心导入和回滚时的内存占用。保留分组件更新、多段 HY2、域名与 CA 检查、受限 Cloudflare 授权和 HTTPS 订阅。新建配置使用 sing-box 1.14.9，已有 1.14.7 配置可继续使用。旧版 `v0.2.4` 的安装包不含本页新增命令。
 
 [运维和升级手册](docs/OPERATIONS.md) · [订阅](docs/SUBSCRIPTIONS.md) · [Cloudflare](docs/CLOUDFLARE.md) · [验证范围](TEST-REPORT.md) · [更新记录](CHANGELOG.md)
 
 | 任务 | 入口 | 操作说明 |
 | --- | --- | --- |
 | 安装或迁移 | `sh ./install.sh` | 从旧版升级先在新版发行目录运行 `sh ./install.sh update local` 预览 |
+| 运行状态 | `vpskit status --json` | 菜单 2 查看服务、证书、BBR 及资源，`status --resources` 可单独检查容器限额 |
 | 协议细调 | `vpskit node` | 菜单 14 支持节点、跳跃、WS、REALITY 和 NAT |
 | 订阅链接 | `vpskit subscription status` | 默认关闭，菜单 16 启用，`subscription show` 显示私密链接 |
 | 整体更新 | `vpskit update all` | 菜单 17 先预览，追加 `--yes` 才应用 |
@@ -89,7 +90,7 @@ sh gbox-install.sh
 
 bootstrap.sh 从本仓库稳定 Release 下载管理器发行包、检查 SHA256，随后交给本地 install.sh。默认使用最新稳定 Release；可通过 GBOX_VERSION=0.2.4 sh gbox-install.sh 固定版本。安装参数会传给管理器，例如 sh gbox-install.sh install --config node.json --token-file /root/cloudflare-token。没有 Release、下载失败或校验不符时停止。需要 curl、GNU tar、系统 CA 及基本 Shell 工具；Alpine 需预先执行 apk add tar，BusyBox tar 不支持此下载入口。脚本不会自动安装系统软件。
 
-也可从 Releases 手动下载管理器包和同版本 SHA256SUMS，在仅可信管理员可写的目录校验并解压。下例使用已发布的 0.2.4，试用新功能请换成实际的 0.4.0 构建包。
+也可从 Releases 手动下载管理器包和同版本 SHA256SUMS，在仅可信管理员可写的目录校验并解压。下例使用已发布的 0.2.4，试用新功能请换成实际的 0.4.1 构建包。
 
 ~~~sh
 sha256sum -c SHA256SUMS

@@ -38,6 +38,22 @@ func LoadCloudflareToken(p model.Paths) (string, error) {
 	return CloudflareTokenFile(filepath.Join(p.Etc, "cloudflare-token"))
 }
 
+// CredentialStatus inspects file metadata only. It never reads or transmits the token.
+func CredentialStatus(p model.Paths) string {
+	file := filepath.Join(p.Etc, "cloudflare-token")
+	if err := requirePrivate(file); err != nil {
+		if os.IsNotExist(err) {
+			return "missing"
+		}
+		return "invalid"
+	}
+	fi, err := os.Lstat(file)
+	if err != nil || fi.Size() == 0 || fi.Size() > 512 {
+		return "invalid"
+	}
+	return "present"
+}
+
 // SaveCloudflareToken persists a credential after the caller's online check.
 // The command layer serializes it with configuration/renewal transactions.
 func SaveCloudflareToken(p model.Paths, token string) error {

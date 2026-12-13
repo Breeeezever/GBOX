@@ -47,7 +47,7 @@ jobs:
       - name: Shell syntax
         if: runner.os == 'Linux'
         run: |
-          for script in bootstrap.sh install.sh scripts/release.sh; do
+          for script in bootstrap.sh install.sh scripts/release.sh scripts/test-low-memory.sh; do
             sh -n "$script"
           done
       - name: Offline installer archive tests

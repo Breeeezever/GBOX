@@ -127,7 +127,16 @@ func (m *Manager) BBR(ctx context.Context, mode string) error {
 
 // Containers may expose TCP sysctls while hiding the host's default qdisc.
 // Only status permits partial reads. Writes still require both original values.
-func (m *Manager) bbrStatus(ctx context.Context, out io.Writer) error {
+type Congestion struct {
+	Algorithm string `json:"algorithm"`
+	Queue     string `json:"queue"`
+	Available *bool  `json:"bbr_available"`
+}
+
+func (m *Manager) Congestion(ctx context.Context) (Congestion, error) {
+	if err := m.guard(); err != nil {
+		return Congestion{}, err
+	}
 	const unknown = "未知"
 	values := make(map[string]string)
 	var unavailable []error
@@ -135,7 +144,7 @@ func (m *Manager) bbrStatus(ctx context.Context, out io.Writer) error {
 	for _, key := range []string{bbrKeys[0], bbrKeys[1], list} {
 		data, err := m.run(ctx, "sysctl", "-n", key)
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return err
+			return Congestion{}, err
 		}
 		v := strings.TrimSpace(string(data))
 		if err != nil || v == "" {
@@ -149,19 +158,36 @@ func (m *Manager) bbrStatus(ctx context.Context, out io.Writer) error {
 		if key == list {
 			v = fmt.Sprint(slices.Contains(strings.Fields(v), "bbr"))
 		} else if !sysctlValue.MatchString(v) {
-			return fmt.Errorf("无法识别内核参数 %s 的值", key)
+			return Congestion{}, fmt.Errorf("无法识别内核参数 %s 的值", key)
 		}
 		values[key] = v
 	}
 	if len(unavailable) == len(values) {
-		return errors.Join(unavailable...)
+		return Congestion{}, errors.Join(unavailable...)
+	}
+	result := Congestion{Algorithm: values[bbrKeys[1]], Queue: values[bbrKeys[0]]}
+	if values[list] != unknown {
+		v := values[list] == "true"
+		result.Available = &v
+	}
+	return result, nil
+}
+func (m *Manager) bbrStatus(ctx context.Context, out io.Writer) error {
+	c, err := m.Congestion(ctx)
+	if err != nil {
+		return err
+	}
+	const unknown = "未知"
+	availability := unknown
+	if c.Available != nil {
+		availability = fmt.Sprint(*c.Available)
 	}
 	_, savedErr := readRegular(filepath.Join(m.Paths.Etc, "bbr-previous.json"))
 	if savedErr != nil && !os.IsNotExist(savedErr) {
 		return savedErr
 	}
-	fmt.Fprintf(out, "TCP %s，默认队列 %s，BBR 可用 %s，GBOX 已保存原值 %t\n", values[bbrKeys[1]], values[bbrKeys[0]], values[list], savedErr == nil)
-	if values[bbrKeys[0]] == unknown || values[bbrKeys[1]] == unknown {
+	fmt.Fprintf(out, "TCP %s，默认队列 %s，BBR 可用 %s，GBOX 已保存原值 %t\n", c.Algorithm, c.Queue, availability, savedErr == nil)
+	if c.Queue == unknown || c.Algorithm == unknown {
 		fmt.Fprintln(out, "无法读取完整内核参数，GBOX 不会修改 BBR 设置。容器用户请在宿主机核对。")
 	}
 	fmt.Fprintln(out, "BBR 只作用于 TCP。HY2 使用 QUIC。")

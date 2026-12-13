@@ -6,7 +6,7 @@ import (
 	"sort"
 )
 
-const Version = "0.4.0"
+const Version = "0.4.1"
 const CoreVersion = "1.14.9"
 const MinimumCoreVersion = "1.14.7"
 

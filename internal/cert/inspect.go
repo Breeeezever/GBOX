@@ -3,6 +3,7 @@ package cert
 import (
 	"crypto/sha256"
 	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"time"
@@ -68,6 +69,24 @@ func Inspect(s *model.State, chain, key []byte, system bool) (*Report, error) {
 		report.SystemTrust = true
 	}
 	return report, nil
+}
+
+// LeafExpiry is deliberately read-only, even for expired certificates or a
+// pending pair rollback. It describes the leaf, not proof of a working pair.
+func LeafExpiry(chainPath string) (time.Time, error) {
+	data, err := readRegular(chainPath, maxPEMSize)
+	if err != nil {
+		return time.Time{}, err
+	}
+	block, _ := pem.Decode(data)
+	if block == nil || block.Type != "CERTIFICATE" {
+		return time.Time{}, errors.New("missing certificate")
+	}
+	leaf, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return leaf.NotAfter.UTC(), nil
 }
 func InspectFiles(s *model.State, chainPath, keyPath string, system bool) (*Report, error) {
 	chain, err := readRegular(chainPath, maxPEMSize)
